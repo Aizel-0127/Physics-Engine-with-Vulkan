@@ -14,6 +14,8 @@
 #include "imgui_impl_glfw.h"
 #include "imgui.h"
 
+
+
 class MainApp
 {
 public:
@@ -33,6 +35,7 @@ private:
     Renderer renderer;
     Scene scene;
     PhysicsWorld physicsWorld;
+    DebugSettings debugSettings;
     HWND hwnd = nullptr;
     
     TracyVkCtx tracyVkCtx = nullptr;
@@ -48,6 +51,8 @@ private:
     void initVulkan();
     
     void initScene();
+
+    void initTestSceneJoints();
     
     void renderLoop();
     void mainLoop();
@@ -70,6 +75,4 @@ private:
         glfwTerminate();
     }
 };
-
-
 

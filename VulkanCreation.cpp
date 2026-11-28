@@ -84,7 +84,8 @@ void MainApp::initVulkan()
     //angle.push_back({ WIDTH / 4,HEIGHT / 4 });
     //angle.push_back({ WIDTH / 4 * 3,HEIGHT / 4 });
     //scene.AddCurve(angle, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f), 10.0);
-    initScene();
+    //initScene();
+    initTestSceneJoints();
 
     // В функции инициализации, после создания VkDevice и VkQueue
     IMGUI_CHECKVERSION();

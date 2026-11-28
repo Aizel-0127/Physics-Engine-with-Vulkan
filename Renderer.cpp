@@ -144,6 +144,7 @@ void Renderer::drawFrame(
     ResourceManager& resources,
     Scene& scene,
     PhysicsWorld& physicsWorld,
+    DebugSettings& debugSettings,
     TracyVkCtx tracyVkCtx
 )
 {
@@ -310,24 +311,31 @@ void Renderer::drawFrame(
         std::vector<GPULinePoint> gpuPoints;
         // (Здесь вы должны пройтись по scene.lines и заполнить gpuPoints)
         // Пример:
-        const auto& bodies = physicsWorld.getBodies();
+        //const auto& bodies = physicsWorld.getBodies();
         for (const auto& line : scene.lines) {
-            if (line.physicsIndex != UINT32_MAX) {
-                const auto& body = bodies[line.physicsIndex];
-                for (size_t i = 0; i < line.points.size(); ++i) {
-                    GPULinePoint p{};
+            bool hasPhysics = (line.physicsIndex != UINT32_MAX);
+            phys::Transform transform;
+            if (hasPhysics) {
+                transform = physicsWorld.getBodies()[line.physicsIndex].transform;
+            }
 
-                    // Трансформируем каждую точку линии
-                    phys::Vec2 localPt(line.points[i].position.x, line.points[i].position.y);
-                    phys::Vec2 rotated = phys::Mul(body.transform.q, localPt);
-                    phys::Vec2 worldPt = rotated + body.transform.p;
+            for (size_t i = 0; i < line.points.size(); ++i) {
+                GPULinePoint p{};
 
-                    p.position = { worldPt.x, worldPt.y };
-                    p.thickness = line.thickness;
-                    p.color = line.color;
-                    p.isEndOfLine = (i == line.points.size() - 1) ? 1 : 0;
-                    gpuPoints.push_back(p);
+                glm::vec2 worldPos = line.points[i].position;
+                if (hasPhysics) {
+                    // Применяем физику (вращение + позиция)
+                    phys::Vec2 localPt(worldPos.x, worldPos.y);
+                    phys::Vec2 rotated = phys::Mul(transform.q, localPt);
+                    phys::Vec2 finalPos = rotated + transform.p;
+                    worldPos = { finalPos.x, finalPos.y };
                 }
+
+                p.position = worldPos;
+                p.thickness = line.thickness;
+                p.color = line.color;
+                p.isEndOfLine = (i == line.points.size() - 1) ? 1 : 0;
+                gpuPoints.push_back(p);
             }
         }
 
@@ -388,19 +396,111 @@ void Renderer::drawFrame(
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
+    // --- 2. Настройка панели инструментов (вверху экрана) ---
+// Задаем позицию: X = 10, Y = 10 (отступ от края)
+    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Always);
 
+    // Настраиваем флаги (без заголовка, без изменения размера, без прокрутки и т.д.)
+    ImGuiWindowFlags windowFlags =
+        ImGuiWindowFlags_NoTitleBar |
+        ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoScrollbar |
+        ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoCollapse;
+
+    ImGui::Begin("DebugToolbar", nullptr, windowFlags);
+
+    // --- 3. Элементы управления ---
+    ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
+    ImGui::SameLine(); // Следующий элемент будет на этой же строке
+
+    // Управление замедлением времени
+    ImGui::SetNextItemWidth(100); // Задаем ширину слайдера
+    ImGui::SliderFloat("Time Scale", &debugSettings.timeScale, 0.0f, 2.0f, "x%.2f");
+
+    ImGui::SameLine(); // Снова на ту же строку
+
+    // Управление лимитом FPS
+    // ImGui::InputInt хочет int*, а у вас uint16_t. 
+    // Используем временную переменную.
+    int fps = debugSettings.targetFPS;
+    ImGui::SetNextItemWidth(80);
+    if (ImGui::InputInt("FPS Limit", &fps, 1, 10)) {
+        if (fps < 0) fps = 0;
+        if (fps > 999) fps = 999; // Ограничим сверху, чтобы не было бесконечности
+        debugSettings.targetFPS = static_cast<uint32_t>(fps);
+    }
+
+    // Добавим кнопку паузы для быстрого переключения
+    ImGui::SameLine();
+    if (ImGui::Button(debugSettings.timeScale > 0.0f ? "Pause" : "Play")) {
+        debugSettings.timeScale = (debugSettings.timeScale > 0.0f) ? 0.0f : 1.0f;
+    }
+    ImGui::End();
     // --- 2. Ваш код для создания интерфейса ---
     ImGui::Begin("Debug Menu");
     ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / ImGui::GetIO().Framerate, ImGui::GetIO().Framerate);
     ImGui::Text("Bodies: %zu", physicsWorld.getBodyCount());
-    if (ImGui::Checkbox("Gravity Downward", &physicsWorld.gravitySettings.enableDownward)) {}
-    if (ImGui::Checkbox("Mutual Gravity", &physicsWorld.gravitySettings.enableMutual)) {}
+    ImGui::Text("Total energy: %f", physicsWorld.getTotalEnergy());
+    if (ImGui::Checkbox("Gravity Downward", &physicsWorld.gravitySettings.enableDownward)) 
+    {
+        for (Rigidbody2D& body : physicsWorld.getBodiesNotConst())
+        {
+            body.isSleeping = false;
+        }
+    }
+    if (ImGui::Checkbox("Mutual Gravity", &physicsWorld.gravitySettings.enableMutual)) 
+    {
+        for (Rigidbody2D& body : physicsWorld.getBodiesNotConst())
+        {
+            body.isSleeping = false;
+        }
+    }
     if (ImGui::SliderFloat("G-Constant", &physicsWorld.gravitySettings.gravitationalConstant, 0.0f, 200000.0f)) {}
     if (ImGui::Button("Clear Scene")) {
-        scene.circles.clear();
-        scene.lines.clear();
-        scene.polygons.clear();
-        physicsWorld.clearBodies();
+        auto bodies = physicsWorld.getBodies();
+        bool next_body = false;
+        std::vector<int> notDeletedBodies;
+        for ( int i = 0; i < bodies.size();i++) //Очищает тела из массивов для презентации, если тела динамические
+        {
+            next_body = false;
+            if (bodies[i].invMass != 0)
+            {
+                for (int j = scene.lines.size() - 1; j >= 0; j--)
+                    if (scene.lines[j].physicsIndex == i)
+                    {
+                        scene.lines.erase(scene.lines.begin() + j);
+                        next_body = false;
+                    }
+                if (next_body)
+                    continue;
+                for (int j = scene.polygons.size() - 1; j >= 0; j--)
+                    if (scene.polygons[j].physicsIndex == i)
+                    {
+                        scene.polygons.erase(scene.polygons.begin() + j);
+                        next_body = true;
+                    }
+                if (next_body)
+                    continue;
+                
+                for (int j = scene.circles.size() - 1; j >= 0; j--)
+                    if (scene.circles[j].physicsIndex == i)
+                    {
+                        scene.circles.erase(scene.circles.begin() + j);
+                        next_body = true;
+                    }
+            }
+            else 
+                notDeletedBodies.push_back(i);
+        }
+        for (int i = 0; i < notDeletedBodies.size(); i++)
+        {
+            if (notDeletedBodies[i] != i)
+                scene.changeIndex(notDeletedBodies[i], i);
+        }
+        physicsWorld.clearBodies(); //Очищает тела из массивов для симуляции физики, если тела динамические
         // Очистить scene.circles и physicsWorld.getBodies()
     }
     if (ImGui::Button("Add Circle")) {
@@ -408,6 +508,9 @@ void Renderer::drawFrame(
     }
     if (ImGui::Button("Add Quad")) {
         scene.addRandomPolygon(physicsWorld);
+    }
+    if (ImGui::Button("Add line")) {
+        scene.addRandomChain(physicsWorld);
     }
     ImGui::End();
 

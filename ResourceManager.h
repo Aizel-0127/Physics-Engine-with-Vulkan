@@ -40,7 +40,7 @@ public:
     void createDescriptorSets();
     void createDescriptorSetLayouts();
     void updateCircleUniformBuffer(Scene& scene,uint32_t currentImage);
-    void setDevice(VkDevice device) { this->device = device; }
+    void setDevice(VkDevice device_) { this->device = device_; }
     void ensureQuadBufferCapacity(VkPhysicalDevice physicalDevice, size_t quadCount);
 
     ResourceManager()

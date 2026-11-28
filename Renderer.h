@@ -34,12 +34,13 @@ public:
         ResourceManager& resources,
         Scene& scene,
         PhysicsWorld& physicsWorld,
+        DebugSettings& debugSettings,
         TracyVkCtx tracyVkCtx = nullptr
     );
     void createCommandPool(QueueFamilyIndices queueFamilyIndices);
     void createCommandBuffers();
     void createSyncObjects();
-    void setDevice(VkDevice device) { this->device = device; }
+    void setDevice(VkDevice device_) { this->device = device_; }
 
     Renderer() 
     {

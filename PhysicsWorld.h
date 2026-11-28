@@ -1,25 +1,19 @@
 #pragma once
 #include "Config.h"
+#include "Physics/Rigidbody2D.h"
 #include "Physics/PhysicsMath.h"
 #include "Physics/PhysicsSettings.h"
 #include "Physics/Shape.h"
+#include "Physics/Joints/Joint.h"
 
-
-const int ITERATIONS_FOR_COLLISIONS = 4; // Для 100 шаров хватит 4-8
-
-enum class BodyType {
-    Static,     // Неподвижное (стены, земля). invMass = 0
-    Kinematic,  // Движется по скрипту, силы игнорируются (для будущих платформ)
-    Dynamic     // Полноценная физика
-};
-
-
+const int MAX_ITER_VELOCITY_SOLVER = 8;
+const int MAX_ITER_POSITION_SOLVER = 3;
 
 struct GravitySettings {
     // 1. Нисходящая (однородная) гравитация
     bool enableDownward = true;
     phys::Vec2 downwardDirection = { 0.0f, 1.0f }; // Y вниз (как в экранных координатах)
-    float downwardStrength = 980.0f;            // пикселей в секунду^2
+    float downwardStrength = 9.80f;            // пикселей в секунду^2
 
     // 2. Взаимная (ньютоновская) гравитация между телами
     bool enableMutual = false;
@@ -28,54 +22,21 @@ struct GravitySettings {
     float mutualSoftening = 50.0f; // Радиус смягчения в пикселях
 };
 
-struct Rigidbody2D {
-    phys::Transform transform; // Заменяет position и angle
-    phys::Vec2 velocity{0.0f, 0.0f};
-    float angularVelocity = 0.0f;
-
-    phys::Vec2 forceAccumulator = phys::Vec2(0.0f, 0.0f);
-    float torque = 0.0f;             // Накопленный момент сил
-    float angularDamping = 0.0f;     // Коэффициент затухания вращения (0 = нет затухания)
-
-    float mass = 1.0f;
-    float invMass = 1.0f;
-    float inertia = 1.0f;
-    float invInertia = 1.0f;
-
-    float restitution = 0.5f;
-    float friction = 0.3f;
-
-    bool isSleeping = false;
-    float sleepTimer = 0.0f; // Сколько времени объект почти неподвижен
-
-    phys::Shape* shape = nullptr; // Указатель на геометрию
-    BodyType type = BodyType::Dynamic;
-
-    // Удобные сеттеры
-    void setMass(float m) {
-        mass = m;
-        invMass = (m > 0.0f) ? (1.0f / m) : 0.0f;
-    }
-    void makeStatic() {
-        type = BodyType::Static;
-        setMass(0.0f);
-        velocity = phys::Vec2(0.0f,0.0f);
-    }
-};
-
 // Структура для хранения контакта (аналог b2Contact)
 struct ContactConstraint {
-    Rigidbody2D* bodyA;
-    Rigidbody2D* bodyB;
-    phys::Manifold manifold;
-    phys::Vec2 normal;         // Нормаль в мировых координатах
-    float friction;
-    float restitution;
+    Rigidbody2D* bodyA{};
+    Rigidbody2D* bodyB{};
+    phys::Manifold manifold{};
+    phys::Vec2 normal = { 0.0f,0.0f };         // Нормаль в мировых координатах
+    int childA = 0;
+    int childB = 0;
+    float friction = 0.0f;
+    float restitution = 0.0f;
 
     // Данные для точек контакта (для Warm Starting)
     struct PointConstraint {
-        phys::Vec2 rA;
-        phys::Vec2 rB;
+        phys::Vec2 rA = { 0.0f,0.0f };
+        phys::Vec2 rB = { 0.0f,0.0f };
         float separation = 0.0f;
         float normalImpulse = 0.0f;
         float tangentImpulse = 0.0f;
@@ -93,15 +54,21 @@ public:
     size_t addBody(const Rigidbody2D& body);
     Rigidbody2D& getBody(size_t index) { return bodies[index]; }
     const std::vector<Rigidbody2D>& getBodies() const { return bodies; }
+    std::vector<Rigidbody2D>& getBodiesNotConst() { return bodies; }
     size_t getBodyCount() const { return bodies.size(); }
     void clearBodies();
     size_t addStaticBox(glm::vec2 center, glm::vec2 halfExtents);
     // Симуляция
-    void update(float realDeltaTime); // Вызывается каждый кадр
-
+    void update(float realDeltaTime, float timeScale); // Вызывается каждый кадр
+    phys::Joint* addJoint(const phys::JointDef* def);
+    void deleteJoint(size_t index);
+    float getTotalEnergy() const;
+    
     ~PhysicsWorld();
 
 private:
+    bool areConnectedByJoint(size_t bodyAIndex, size_t bodyBIndex) const;
+    void validateJoints();
     void findCollisions(std::vector<ContactConstraint>& contacts);
     
     void matchAndTransferImpulses(std::vector<ContactConstraint>& newContacts);
@@ -119,6 +86,7 @@ private:
 
     std::vector<ContactConstraint> m_persistentContacts;
     std::vector<Rigidbody2D> bodies;
+    std::vector<phys::Joint*> joints;
     float accumulator = 0.0f;
 
     static constexpr float FIXED_TIMESTEP = 1.0f / 120.0f; // 120 Гц

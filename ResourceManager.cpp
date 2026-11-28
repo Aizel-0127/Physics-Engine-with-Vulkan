@@ -6,6 +6,7 @@
 void ResourceManager::updateCircleUniformBuffer(Scene& scene, uint32_t currentImage)
 {
     // 1. Копируем данные кругов в mapped UBO текущего кадра
+    
     memcpy(uniformBuffersMapped[currentImage],
         scene.circles.data(),
         scene.circles.size() * sizeof(CircleData));

@@ -1,9 +1,12 @@
+//#include "Physics/Rigidbody2D.h"
 #include "PhysicsWorld.h"
 #include "Physics/CircleShape.h"
 #include "Physics/PolygonShape.h"
 #include "Physics/ChainShape.h"
 #include "Physics/EdgeShape.h"
+#include "Physics/Joints/DistanceJoint.h"
 
+#include <vector>
 
 void PhysicsWorld::clearBodies()
 {
@@ -14,9 +17,12 @@ void PhysicsWorld::clearBodies()
             bodies.erase(bodies.begin() + i);
         }
     }
+    validateJoints();
 }
 
-void PhysicsWorld::update(float realDeltaTime) {
+
+
+void PhysicsWorld::update(float realDeltaTime, float timeScale) {
     // Защита от огромных dt (например, если вкладка была свернута)
     if (realDeltaTime > MAX_FRAME_TIME) realDeltaTime = MAX_FRAME_TIME;
 
@@ -24,7 +30,7 @@ void PhysicsWorld::update(float realDeltaTime) {
 
     // Выполняем фиксированные шаги
     while (accumulator >= FIXED_TIMESTEP) {
-        step(FIXED_TIMESTEP);
+        step(FIXED_TIMESTEP * timeScale);
         accumulator -= FIXED_TIMESTEP;
     }
 }
@@ -36,27 +42,91 @@ PhysicsWorld::~PhysicsWorld() {
             body.shape = nullptr;
         }
     }
+    for (phys::Joint* joint : joints) {
+        phys::Joint::Destroy(joint);
+    }
+    joints.clear();
 }
 
 void PhysicsWorld::step(float dt) {
     // 1. Сбрасываем аккумулятор сил
     for (auto& body : bodies) {
-        if (body.type != BodyType::Dynamic || body.isSleeping) continue;
         body.forceAccumulator.SetZero();
+        body.torque = 0.0f;
     }
-
+    //std::cout << "Check 1: " << getTotalEnergy()<<std::endl;
     // 2. Собираем силы (гравитация)
     applyGravity();
+   
+    //std::cout << "Check 2: " << getTotalEnergy() << std::endl;
+    // 3. Применяем силы пружин
+    /*for (phys::Joint* joint : joints) {
+        if (joint->GetType() == phys::e_distanceJoint) {
+            static_cast<phys::DistanceJoint*>(joint)->ApplySpringForces(bodies);
+        }
+    }*/
+    for (auto& body : bodies) {
+        if (body.type != BodyType::Dynamic) continue;
+        phys::Vec2 a = body.forceAccumulator * body.invMass;
+        float angularAcceleration = body.invInertia * body.torque;
+        body.velocity += (0.5f * dt) * a;
+        body.transform.p += dt * body.velocity; // Обновляем позицию
+        // 4. Velocity Verlet для угловой скорости
+        body.angularVelocity += 0.5f * dt * angularAcceleration;
+        body.transform.q.Set(body.transform.q.GetAngle() + body.angularVelocity * dt);
+        
+    }
+    // 3. Пересчитываем силы на НОВОЙ позиции!
+    for (auto& body : bodies) {
+        body.forceAccumulator.SetZero();
+        // ...
+    }
+    applyGravity();
+    // 3. Применяем силы пружин
+    for (phys::Joint* joint : joints) {
+        if (joint->GetType() == phys::e_distanceJoint) {
+            static_cast<phys::DistanceJoint*>(joint)->ApplySpringForces(bodies);
+        }
+    }
 
+    // 4. Вторая половина шага Верле: обновляем скорость
+    for (auto& body : bodies) {
+        if (body.type != BodyType::Dynamic) continue;
+        phys::Vec2 a = body.forceAccumulator * body.invMass;
+        float angularAcceleration = body.invInertia * body.torque;
+        body.velocity += (0.5f * dt) * a; // Добавляем оставшуюся половину
+        body.angularVelocity += 0.5f * dt * angularAcceleration;
+
+        // 5. Применяем угловое демпфирование (как в Box2D)
+        // Ограничиваем множитель, чтобы он не стал отрицательным
+        float dampingFactor = std::max(0.0f, 1.0f - dt * body.angularDamping);
+        body.angularVelocity *= dampingFactor;
+    }
+    //std::cout << "Check 3: " << getTotalEnergy() << std::endl;
+
+    // phys::DistanceJoint* distJoint = static_cast<phys::DistanceJoint*>(joints[0]);
+    //std::cout << distJoint->GetRestLength(bodies) << "\t"<< distJoint->GetLength()<<std::endl;
+    // 3. Вычисляем радиус-векторы от центра масс до якорей
+    //std::cout<<bodies[5].transform.p.y<<"\t"<< (bodies[5].forceAccumulator - gravitySettings.downwardDirection * (gravitySettings.downwardStrength * bodies[5].mass)).y << "\t" << "k = " <<
+    //    (bodies[5].forceAccumulator - gravitySettings.downwardDirection * (gravitySettings.downwardStrength * bodies[5].mass)).y/ (distJoint->GetRestLength(bodies) - distJoint->GetLength())<<std::endl;
     // 3. Интегрируем (Verlet + Sleeping)
-    integrate(dt);
-
+    //integrate(dt);
+    //std::cout << "Check 4: " << getTotalEnergy() << std::endl;
     // 2. Поиск столкновений
+    
+    for (phys::Joint* joint : joints) {
+        if (joint->IsActive()) {
+
+            joint->InitVelocityConstraints(getBodiesNotConst(), dt, 1.0f, true);
+        }
+    }
+    //std::cout << "Check 5: " << getTotalEnergy() << std::endl;
     std::vector<ContactConstraint> contacts;
     findCollisions(contacts);
-
     // 3. Перенос импульсов с прошлого кадра (Warm Starting)
     matchAndTransferImpulses(contacts);
+    // 4. Инициализация джойнтов (вычисление масс и прогрев)
+    //std::cout << "Check 6: " << getTotalEnergy() << std::endl;
 
     // 4. Применение старых импульсов к скоростям
     for (auto& cc : contacts) {
@@ -65,25 +135,35 @@ void PhysicsWorld::step(float dt) {
 
     // 4. Решатель скоростей (Velocity Solver)
     // 8 итераций достаточно для стабильной стопки из 100 объектов
-    for (int iter = 0; iter < 8; ++iter) {
+    for (int iter = 0; iter < MAX_ITER_VELOCITY_SOLVER; ++iter) {
+        // Решаем контакты
         for (auto& cc : contacts) {
             solveContactVelocity(cc);
         }
-    }
-
-    // 5. Итерации решателя
-    for (int iter = 0; iter < 8; ++iter) {
-        for (auto& cc : contacts) solveContactVelocity(cc);
-    }
-
-    for (int iter = 0; iter < 3; ++iter) {
-        bool resolved = true;
-        for (auto& cc : contacts) {
-            if (!solveContactPosition(cc)) resolved = false;
+        // Решаем джойнты
+        for (phys::Joint* joint : joints) {
+            if (joint->IsActive()) {
+                joint->SolveVelocityConstraints(getBodiesNotConst());
+            }
         }
-        if (resolved) break;
     }
+    //std::cout << "Check 7: " << getTotalEnergy() << std::endl;
+    for (int iter = 0; iter < MAX_ITER_POSITION_SOLVER; ++iter) {
+        bool contactsResolved = true;
+        for (auto& cc : contacts) {
+            if (!solveContactPosition(cc)) contactsResolved = false;
+        }
 
+        bool jointsResolved = true;
+        for (phys::Joint* joint : joints) {
+            if (joint->IsActive()) {
+                if (!joint->SolvePositionConstraints(getBodiesNotConst())) jointsResolved = false;
+            }
+        }
+
+        if (contactsResolved && jointsResolved) break;
+    }
+    //std::cout << "Check 8: " << getTotalEnergy() << std::endl;
     // 6. Сохраняем контакты для следующего кадра
     m_persistentContacts = contacts;
     // 7. Логика сна
@@ -194,9 +274,11 @@ void PhysicsWorld::integrate(float dt) {
         float angularAcceleration = body.invInertia * body.torque;
 
         // 3. Velocity Verlet для линейной скорости
-        body.velocity += (0.5f * dt) * linearAcceleration;
-        body.transform.p += dt * body.velocity;
-        body.velocity += (0.5f * dt) * linearAcceleration;
+        //body.velocity += (0.5f * dt) * linearAcceleration;
+        //body.transform.p += dt * body.velocity;
+        //body.velocity += (0.5f * dt) * linearAcceleration;
+        body.velocity += linearAcceleration * dt;
+        body.transform.p += body.velocity * dt;
 
         // 4. Velocity Verlet для угловой скорости
         body.angularVelocity += 0.5f * dt * angularAcceleration;
@@ -222,6 +304,8 @@ void PhysicsWorld::integrate(float dt) {
         }
     }
 }
+
+
 
 void PhysicsWorld::warmStartContact(ContactConstraint& cc) {
     Rigidbody2D* a = cc.bodyA;
@@ -392,11 +476,21 @@ size_t PhysicsWorld::addBody(const Rigidbody2D& body) {
 }
 
 
+void PhysicsWorld::validateJoints()
+{
+    for (int i = joints.size() - 1; i >= 0; i--)
+    {
+        if (joints[i]->GetBodyA() >= bodies.size() || joints[i]->GetBodyB() >= bodies.size())
+            deleteJoint(i);
+    }
+}
+
 void PhysicsWorld::findCollisions(std::vector<ContactConstraint>& contacts) {
     contacts.clear();
 
     for (size_t i = 0; i < bodies.size(); ++i) {
         for (size_t j = i + 1; j < bodies.size(); ++j) {
+            if (areConnectedByJoint(i, j)) continue;
             Rigidbody2D* a = &bodies[i];
             Rigidbody2D* b = &bodies[j];
 
@@ -404,90 +498,92 @@ void PhysicsWorld::findCollisions(std::vector<ContactConstraint>& contacts) {
             if (a->type != BodyType::Dynamic && b->type != BodyType::Dynamic) continue;
             if (!a->shape || !b->shape) continue;
 
-            phys::Manifold manifold;
             phys::Shape::Type typeA = a->shape->GetType();
             phys::Shape::Type typeB = b->shape->GetType();
 
-            // Пропускаем Edge vs Edge (линии не сталкиваются с линиями)
             bool isEdgeA = (typeA == phys::Shape::e_edge || typeA == phys::Shape::e_chain);
             bool isEdgeB = (typeB == phys::Shape::e_edge || typeB == phys::Shape::e_chain);
             if (isEdgeA && isEdgeB) continue;
 
-            // --- МАРШРУТИЗАЦИЯ ---
-            if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_circle) {
-                phys::CollideCircles(&manifold,
-                    static_cast<const phys::CircleShape*>(a->shape), a->transform,
-                    static_cast<const phys::CircleShape*>(b->shape), b->transform);
-            }
-            else if (typeA == phys::Shape::e_polygon && typeB == phys::Shape::e_polygon) {
-                phys::CollidePolygons(&manifold,
-                    static_cast<const phys::PolygonShape*>(a->shape), a->transform,
-                    static_cast<const phys::PolygonShape*>(b->shape), b->transform);
-            }
-            else if (typeA == phys::Shape::e_polygon && typeB == phys::Shape::e_circle) {
-                phys::CollidePolygonAndCircle(&manifold,
-                    static_cast<const phys::PolygonShape*>(a->shape), a->transform,
-                    static_cast<const phys::CircleShape*>(b->shape), b->transform);
-            }
-            else if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_polygon) {
-                phys::CollidePolygonAndCircle(&manifold,
-                    static_cast<const phys::PolygonShape*>(b->shape), b->transform,
-                    static_cast<const phys::CircleShape*>(a->shape), a->transform);
-            }
-            else if (isEdgeA) { // Edge/Chain vs Polygon/Circle
-                phys::EdgeShape edge; phys::Transform edgeXf;
-                // Берем 0-й child (для простых EdgeShape это единственный)
-                GetEdgeFromShape(a->shape, 0, edge, a->transform, edgeXf);
+            // Получаем количество сегментов (для обычных фигур это 1)
+            int childCountA = a->shape->GetChildCount();
+            int childCountB = b->shape->GetChildCount();
 
-                if (typeB == phys::Shape::e_circle) {
-                    phys::CollideEdgeAndCircle(&manifold, &edge, edgeXf,
-                        static_cast<const phys::CircleShape*>(b->shape), b->transform);
-                }
-                else {
-                    phys::CollideEdgeAndPolygon(&manifold, &edge, edgeXf,
-                        static_cast<const phys::PolygonShape*>(b->shape), b->transform);
-                }
-            }
-            else if (isEdgeB) { // Polygon/Circle vs Edge/Chain
-                phys::EdgeShape edge; phys::Transform edgeXf;
-                GetEdgeFromShape(b->shape, 0, edge, b->transform, edgeXf);
+            // Проходим по всем дочерним примитивам (актуально для цепочек)
+            for (int childA = 0; childA < childCountA; ++childA) {
+                for (int childB = 0; childB < childCountB; ++childB) {
 
-                if (typeA == phys::Shape::e_circle) {
-                    phys::CollideEdgeAndCircle(&manifold, &edge, edgeXf,
-                        static_cast<const phys::CircleShape*>(a->shape), a->transform);
-                }
-                else {
-                    phys::CollideEdgeAndPolygon(&manifold, &edge, edgeXf,
-                        static_cast<const phys::PolygonShape*>(a->shape), a->transform);
-                }
-                // Если B — Edge, то нормаль в манифолде будет смотреть от Edge к A.
-                // Нам нужно инвертировать её, чтобы она смотрела от A к B (как принято в Box2D)
-                manifold.localNormal = -manifold.localNormal;
-            }
+                    phys::Manifold manifold{};
+                    Rigidbody2D* ccBodyA = a;
+                    Rigidbody2D* ccBodyB = b;
 
-            if (manifold.pointCount > 0) {
-                // Будим тела, если они спали
-                if (a->isSleeping) { a->isSleeping = false; a->sleepTimer = 0.0f; }
-                if (b->isSleeping) { b->isSleeping = false; b->sleepTimer = 0.0f; }
+                    if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_circle) {
+                        phys::CollideCircles(&manifold,
+                            static_cast<const phys::CircleShape*>(a->shape), a->transform,
+                            static_cast<const phys::CircleShape*>(b->shape), b->transform);
+                    }
+                    else if (typeA == phys::Shape::e_polygon && typeB == phys::Shape::e_polygon) {
+                        phys::CollidePolygons(&manifold,
+                            static_cast<const phys::PolygonShape*>(a->shape), a->transform,
+                            static_cast<const phys::PolygonShape*>(b->shape), b->transform);
+                    }
+                    else if (typeA == phys::Shape::e_polygon && typeB == phys::Shape::e_circle) {
+                        phys::CollidePolygonAndCircle(&manifold,
+                            static_cast<const phys::PolygonShape*>(a->shape), a->transform,
+                            static_cast<const phys::CircleShape*>(b->shape), b->transform);
+                    }
+                    else if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_polygon) {
+                        phys::CollidePolygonAndCircle(&manifold,
+                            static_cast<const phys::PolygonShape*>(b->shape), b->transform,
+                            static_cast<const phys::CircleShape*>(a->shape), a->transform);
+                        // Меняем местами, так как Box2D считал от Полигона (B)
+                        ccBodyA = b;
+                        ccBodyB = a;
+                    }
+                    else if (isEdgeA) {
+                        phys::EdgeShape edge; phys::Transform edgeXf;
+                        GetEdgeFromShape(a->shape, childA, edge, a->transform, edgeXf);
 
-                ContactConstraint cc{};
-                // Обратите внимание: для circle-polygon мы меняли местами A и B, 
-                // но Box2D возвращает нормаль от Poly к Circle. Нам нужно, 
-                // чтобы нормаль всегда смотрела от A к B.
-                // (Это можно опустить для краткости, но лучше сделать правильно)
-                if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_polygon)
-                {
-                    cc.bodyA = b; // <--- ПОЛИГОН
-                    cc.bodyB = a; // <--- КРУГ
+                        if (typeB == phys::Shape::e_circle) {
+                            phys::CollideEdgeAndCircle(&manifold, &edge, edgeXf,
+                                static_cast<const phys::CircleShape*>(b->shape), b->transform);
+                        }
+                        else {
+                            phys::CollideEdgeAndPolygon(&manifold, &edge, edgeXf,
+                                static_cast<const phys::PolygonShape*>(b->shape), b->transform);
+                        }
+                    }
+                    else if (isEdgeB) {
+                        phys::EdgeShape edge; phys::Transform edgeXf;
+                        GetEdgeFromShape(b->shape, childB, edge, b->transform, edgeXf);
+
+                        if (typeA == phys::Shape::e_circle) {
+                            phys::CollideEdgeAndCircle(&manifold, &edge, edgeXf,
+                                static_cast<const phys::CircleShape*>(a->shape), a->transform);
+                        }
+                        else {
+                            phys::CollideEdgeAndPolygon(&manifold, &edge, edgeXf,
+                                static_cast<const phys::PolygonShape*>(a->shape), a->transform);
+                        }
+                        // ВАЖНО: Цепочка была первым аргументом, поэтому она стала A в манифолде!
+                        ccBodyA = b; // Цепочка
+                        ccBodyB = a; // Полигон/Круг
+                    }
+
+                    if (manifold.pointCount > 0) {
+                        if (a->isSleeping) { a->isSleeping = false; a->sleepTimer = 0.0f; }
+                        if (b->isSleeping) { b->isSleeping = false; b->sleepTimer = 0.0f; }
+
+                        ContactConstraint cc{}; // ОБЯЗАТЕЛЬНО {}
+                        cc.bodyA = ccBodyA;
+                        cc.bodyB = ccBodyB;
+                        cc.manifold = manifold;
+                        prepareContact(cc);
+                        cc.childA = childA;
+                        cc.childB = childB;
+                        contacts.push_back(cc);
+                    }
                 }
-                else
-                {
-                    cc.bodyA = a;
-                    cc.bodyB = b;
-                }                
-                cc.manifold = manifold;
-                prepareContact(cc);
-                contacts.push_back(cc);
             }
         }
     }
@@ -516,26 +612,95 @@ size_t PhysicsWorld::addStaticBox(glm::vec2 center, glm::vec2 halfExtents) {
 
 void PhysicsWorld::matchAndTransferImpulses(std::vector<ContactConstraint>& newContacts) {
     for (auto& newCc : newContacts) {
-        // Ищем такой же контакт в прошлом кадре
         for (auto& oldCc : m_persistentContacts) {
-            // Проверяем, что это те же самые два тела
-            if (oldCc.bodyA == newCc.bodyA && oldCc.bodyB == newCc.bodyB) {
-                // Проходим по точкам контакта
-                for (int i = 0; i < newCc.manifold.pointCount; ++i) {
-                    phys::ContactID newId = newCc.manifold.points[i].id;
-                    for (int j = 0; j < oldCc.manifold.pointCount; ++j) {
-                        phys::ContactID oldId = oldCc.manifold.points[j].id;
+            if (oldCc.bodyA != newCc.bodyA || oldCc.bodyB != newCc.bodyB) continue;
+            if (oldCc.childA != newCc.childA || oldCc.childB != newCc.childB) continue;
 
-                        // Если ID совпадают, значит это та же самая точка
-                        if (newId.key == oldId.key) {
-                            newCc.points[i].normalImpulse = oldCc.points[j].normalImpulse;
-                            newCc.points[i].tangentImpulse = oldCc.points[j].tangentImpulse;
-                            break;
-                        }
+            for (int i = 0; i < newCc.manifold.pointCount; ++i) {
+                for (int j = 0; j < oldCc.manifold.pointCount; ++j) {
+                    if (newCc.manifold.points[i].id.key == oldCc.manifold.points[j].id.key) {
+                        newCc.points[i].normalImpulse = oldCc.points[j].normalImpulse;
+                        newCc.points[i].tangentImpulse = oldCc.points[j].tangentImpulse;
+                        break;
                     }
                 }
-                break; // Нашли пару, переходим к следующему контакту
+            }
+            break; // нужная пара (тела + дети) найдена
+        }
+    }
+}
+
+phys::Joint* PhysicsWorld::addJoint(const phys::JointDef* def) {
+    phys::Joint* joint = phys::Joint::Create(def);
+    joints.push_back(joint);
+    return joint;
+}
+
+void PhysicsWorld::deleteJoint(size_t index)
+{
+    if (joints.size() < index)
+        return;
+    phys::Joint::Destroy(joints[index]);
+    joints.erase(joints.begin() + index);
+}
+
+float PhysicsWorld::getTotalEnergy() const {
+    float totalEnergy = 0.0f;
+
+    // 1. Кинетическая и гравитационная
+    for (const auto& body : bodies) {
+        if (body.type != BodyType::Dynamic) continue;
+
+        // Кинетическая
+        float v2 = phys::Dot(body.velocity, body.velocity);
+        totalEnergy += 0.5f * body.mass * v2;
+        totalEnergy += 0.5f * body.inertia * (body.angularVelocity * body.angularVelocity);
+
+        // Гравитационная (считаем y=0 самой высокой точкой)
+        if (gravitySettings.enableDownward) {
+            // Ось Y у нас вниз, поэтому потенциальная энергия = m * g * y
+            totalEnergy += body.mass * gravitySettings.downwardStrength * (2000-body.transform.p.y);
+        }
+    }
+
+    // 2. Энергия пружин
+    for (const auto& joint : joints) {
+        if (joint->GetType() == phys::e_distanceJoint) {
+            phys::DistanceJoint* distJoint = static_cast<phys::DistanceJoint*>(joint);
+
+            // Если это мягкая пружина (frequencyHz > 0)
+            if (distJoint->GetFrequency() > 0.0f) {
+                float f = distJoint->GetFrequency();
+                float omega = 2.0f * phys::pi * f;
+
+                // Эффективную массу можно взять из m_mass самого джойнта
+                //float k = m_eff * omega ^ 2;
+                float k = (1.0f / distJoint->GetMass())* omega* omega;
+
+                // Текущая длина
+                phys::Vec2 pA = bodies[distJoint->m_bodyA].transform.p + phys::Mul(bodies[distJoint->m_bodyA].transform.q, distJoint->GetLocalAnchorA());
+                phys::Vec2 pB = bodies[distJoint->m_bodyB].transform.p + phys::Mul(bodies[distJoint->m_bodyB].transform.q, distJoint->GetLocalAnchorB());
+                float currentLength = (pB - pA).Length();
+
+                float stretch = currentLength - distJoint->GetRestLength();
+                totalEnergy += 0.5f * k * stretch * stretch;
             }
         }
     }
+
+    return totalEnergy;
+}
+
+bool PhysicsWorld::areConnectedByJoint(size_t bodyAIndex, size_t bodyBIndex) const {
+    for (phys::Joint* joint : joints) {
+        // Если collideConnected = true, то им МОЖНО сталкиваться
+        if (joint->GetCollideConnected()) continue;
+
+        // Проверяем, совпадают ли индексы (в любом порядке)
+        if ((joint->GetBodyA() == bodyAIndex && joint->GetBodyB() == bodyBIndex) ||
+            (joint->GetBodyA() == bodyBIndex && joint->GetBodyB() == bodyAIndex)) {
+            return true; // Они связаны, сталкиваться нельзя
+        }
+    }
+    return false;
 }

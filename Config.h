@@ -51,3 +51,9 @@ struct QueueFamilyIndices {
             computeFamily.has_value() && transferFamily.has_value();
     }
 };
+
+struct DebugSettings
+{
+    float timeScale = 1.0f;
+    uint32_t targetFPS = 0;
+};

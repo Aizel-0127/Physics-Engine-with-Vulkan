@@ -42,7 +42,7 @@ public:
     void cleanupSwapChain();
     VkExtent2D chooseSwapExtent(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface);
     void createSwapchainSemaphores();
-    void setDevice(VkDevice device) { this->device = device; }
+    void setDevice(VkDevice device_) { this->device = device_; }
 
     SwapchainManager() {};
     SwapchainManager(VkDevice device){ this->device = device; }

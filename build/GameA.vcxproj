@@ -819,6 +819,12 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClCompile Include="C:\Prog\GameA\Physics\CollideCircle.cpp" />
     <ClCompile Include="C:\Prog\GameA\Physics\CollideEdge.cpp" />
     <ClCompile Include="C:\Prog\GameA\Physics\CollidePolygon.cpp" />
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\Joint.h" />
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\Joint.cpp" />
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\DistanceJoint.h" />
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\DistanceJoint.cpp" />
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\RevoluteJoint.h" />
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\RevoluteJoint.cpp" />
     <None Include="C:\Prog\GameA\build\Debug\CircleShader.vert.spv">
     </None>
     <None Include="C:\Prog\GameA\build\Debug\CircleShader.frag.spv">

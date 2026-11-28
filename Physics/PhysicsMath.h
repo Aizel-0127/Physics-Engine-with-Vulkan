@@ -23,6 +23,7 @@
 
 #include "PhysicsSettings.h"
 #include <cmath>
+#include <vector>
 
 namespace phys
 {

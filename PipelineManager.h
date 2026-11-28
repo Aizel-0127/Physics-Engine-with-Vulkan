@@ -43,7 +43,7 @@ public:
         file.close();
         return buffer;
     }
-    void setDevice(VkDevice device) { this->device = device; }
+    void setDevice(VkDevice device_) { this->device = device_; }
 
     PipelineManager() {};
     PipelineManager(VkDevice device) { this->device = device; }

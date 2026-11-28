@@ -142,6 +142,13 @@ add_executable(GameA
     Physics/CollideEdge.cpp
     Physics/CollidePolygon.cpp
 
+    Physics/Joints/Joint.h
+    Physics/Joints/Joint.cpp
+    Physics/Joints/DistanceJoint.h
+    Physics/Joints/DistanceJoint.cpp
+    Physics/Joints/RevoluteJoint.h
+    Physics/Joints/RevoluteJoint.cpp
+
 
     # --- Скомпилированные шейдеры ---
     ${SHADER_SPV_FILES}

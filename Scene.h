@@ -35,6 +35,11 @@ public:
     void addRandomPolygon(PhysicsWorld& physics);
     void addPhysicalCircle(PhysicsWorld& physics, glm::vec2 pos, float radius, glm::vec4 color, float mass);
     void addStaticQuad(PhysicsWorld& physics, glm::vec2 center, glm::vec2 halfExtents, glm::vec4 color);
+    void addStaticChain(PhysicsWorld& physics, const std::vector<glm::vec2>& points,
+        glm::vec4 color, float thickness);
+
+    void addRandomChain(PhysicsWorld& physics);
+    void changeIndex(int initialIndex, int newIndex);
 
     // Тестовая функция для генерации графика функции (синусоиды)
     void AddSineWave(float startX, float endX, float step, float amplitude, float offsetY, glm::vec4 color, float thickness);

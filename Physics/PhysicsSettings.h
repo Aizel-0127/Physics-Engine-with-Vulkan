@@ -71,7 +71,7 @@ namespace phys
 	/// chosen to be numerically significant, but visually insignificant.
 	const float32 linearSlop = 0.005f;
 
-	//// PIXELS_PER_METER = 100
+	const float32 PIXELS_PER_METER = 100.0f;
 
 	/// A small angle used as a collision and constraint tolerance. Usually it is
 	/// chosen to be numerically significant, but visually insignificant.
@@ -105,7 +105,7 @@ namespace phys
 
 	/// The maximum linear velocity of a body. This limit is very large and is used
 	/// to prevent numerical problems. You shouldn't need to adjust this.
-	const float32 maxTranslation = 2.0f;
+	const float32 maxTranslation = 200.0f;
 	const float32 maxTranslationSquared = (maxTranslation * maxTranslation);
 
 	/// The maximum angular velocity of a body. This limit is very large and is used

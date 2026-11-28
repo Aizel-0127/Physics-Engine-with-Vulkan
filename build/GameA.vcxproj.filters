@@ -31,50 +31,59 @@
     <ClCompile Include="C:\Prog\GameA\Physics\PhysicsMath.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="C:\Prog\GameA\Physics\Collision.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="C:\Prog\GameA\Physics\CircleShape.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="C:\Prog\GameA\Physics\PolygonShape.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="C:\Prog\GameA\Physics\EdgeShape.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="C:\Prog\GameA\Physics\ChainShape.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="C:\Prog\GameA\Physics\Distance.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\Joint.cpp">
+      <Filter>Source Files\Joints</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\RevoluteJoint.cpp">
+      <Filter>Source Files\Joints</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\DistanceJoint.cpp">
+      <Filter>Source Files\Joints</Filter>
+    </ClCompile>
     <ClCompile Include="C:\Prog\GameA\Physics\CollideCircle.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Source Files\Collisions</Filter>
     </ClCompile>
     <ClCompile Include="C:\Prog\GameA\Physics\CollideEdge.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Source Files\Collisions</Filter>
     </ClCompile>
     <ClCompile Include="C:\Prog\GameA\Physics\CollidePolygon.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Source Files\Collisions</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\Physics\Collision.cpp">
+      <Filter>Source Files\Collisions</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\Physics\ChainShape.cpp">
+      <Filter>Source Files\Shapes</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\Physics\CircleShape.cpp">
+      <Filter>Source Files\Shapes</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\Physics\EdgeShape.cpp">
+      <Filter>Source Files\Shapes</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\Physics\PolygonShape.cpp">
+      <Filter>Source Files\Shapes</Filter>
     </ClCompile>
     <ClCompile Include="C:\Prog\GameA\3rdparty\imgui\imgui.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Source Files\Imgui</Filter>
     </ClCompile>
     <ClCompile Include="C:\Prog\GameA\3rdparty\imgui\imgui_draw.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="C:\Prog\GameA\3rdparty\imgui\imgui_tables.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="C:\Prog\GameA\3rdparty\imgui\imgui_widgets.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Source Files\Imgui</Filter>
     </ClCompile>
     <ClCompile Include="C:\Prog\GameA\3rdparty\imgui\backends\imgui_impl_glfw.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Source Files\Imgui</Filter>
     </ClCompile>
     <ClCompile Include="C:\Prog\GameA\3rdparty\imgui\backends\imgui_impl_vulkan.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>Source Files\Imgui</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\3rdparty\imgui\imgui_widgets.cpp">
+      <Filter>Source Files\Imgui</Filter>
+    </ClCompile>
+    <ClCompile Include="C:\Prog\GameA\3rdparty\imgui\imgui_tables.cpp">
+      <Filter>Source Files\Imgui</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -117,26 +126,35 @@
     <ClInclude Include="C:\Prog\GameA\Physics\PhysicsMath.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="C:\Prog\GameA\Physics\Distance.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\Joint.h">
+      <Filter>Header Files\Joints</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\RevoluteJoint.h">
+      <Filter>Header Files\Joints</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\DistanceJoint.h">
+      <Filter>Header Files\Joints</Filter>
+    </ClInclude>
     <ClInclude Include="C:\Prog\GameA\Physics\Collision.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="C:\Prog\GameA\Physics\Shape.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="C:\Prog\GameA\Physics\CircleShape.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="C:\Prog\GameA\Physics\PolygonShape.h">
-      <Filter>Header Files</Filter>
+      <Filter>Header Files\Shapes</Filter>
     </ClInclude>
     <ClInclude Include="C:\Prog\GameA\Physics\EdgeShape.h">
-      <Filter>Header Files</Filter>
+      <Filter>Header Files\Shapes</Filter>
+    </ClInclude>
+    <ClInclude Include="C:\Prog\GameA\Physics\CircleShape.h">
+      <Filter>Header Files\Shapes</Filter>
     </ClInclude>
     <ClInclude Include="C:\Prog\GameA\Physics\ChainShape.h">
-      <Filter>Header Files</Filter>
+      <Filter>Header Files\Shapes</Filter>
     </ClInclude>
-    <ClInclude Include="C:\Prog\GameA\Physics\Distance.h">
-      <Filter>Header Files</Filter>
+    <ClInclude Include="C:\Prog\GameA\Physics\PolygonShape.h">
+      <Filter>Header Files\Shapes</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -202,6 +220,24 @@
     </Filter>
     <Filter Include="Source Files">
       <UniqueIdentifier>{E709656B-2F1E-3704-B4D9-07EE4D9C7180}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Joints">
+      <UniqueIdentifier>{0db2a886-599a-4721-9677-8b9b56fa18ed}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\Joints">
+      <UniqueIdentifier>{c1b49dca-d7d4-49eb-b2f1-ef4192a65bf9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\Shapes">
+      <UniqueIdentifier>{e9dea0a8-44ef-4ce0-b488-847dabe6722a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Collisions">
+      <UniqueIdentifier>{5cbba1d2-558f-4c5d-8d74-c75f60d866eb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Shapes">
+      <UniqueIdentifier>{93a3945f-acdd-43f4-bd54-cef61e478696}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Imgui">
+      <UniqueIdentifier>{6c895852-663a-48d2-b2b8-bc60c0360263}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
 </Project>

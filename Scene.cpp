@@ -4,6 +4,7 @@
 #include "PhysicsWorld.h"
 #include "Physics/PolygonShape.h"
 #include "Physics/CircleShape.h"
+#include "Physics/ChainShape.h"
 
 void Scene::UpdatePolygonVertices(const PhysicsWorld& physicsWorld) {
     polygonVertices.clear();
@@ -16,13 +17,14 @@ void Scene::UpdatePolygonVertices(const PhysicsWorld& physicsWorld) {
             const auto& body = bodies[poly.physicsIndex];
             for (int i = 0; i < poly.vertexCount; ++i) {
                 phys::Vec2 localPt(poly.points[i].x, poly.points[i].y);
+                //localPt -= body.localCenter;
                 phys::Vec2 rotated = phys::Mul(body.transform.q, localPt);
-                worldPoints[i] = rotated + body.transform.p;
+                worldPoints[i] = (rotated + body.transform.p) * phys::PIXELS_PER_METER;
             }
         }
         else {
             for (int i = 0; i < poly.vertexCount; ++i) {
-                worldPoints[i] = phys::Vec2(poly.points[i].x, poly.points[i].y);
+                worldPoints[i] = phys::Vec2(poly.points[i].x, poly.points[i].y) * phys::PIXELS_PER_METER;
             }
         }
 
@@ -91,6 +93,7 @@ void Scene::addPhysicalCircle(PhysicsWorld& physics, glm::vec2 pos, float radius
     phys::MassData massData;
     shape->ComputeMass(&massData, density);
 
+    body.localCenter = { 0.0f,0.0f };
     body.mass = massData.mass;
     body.invMass = (body.mass > 0.0f) ? 1.0f / body.mass : 0.0f;
 
@@ -99,7 +102,7 @@ void Scene::addPhysicalCircle(PhysicsWorld& physics, glm::vec2 pos, float radius
 
     // 4. Задаем физические свойства
     body.friction = 0.3f;
-    body.restitution = 0.9f;      // Высокая упругость для мячей
+    body.restitution = 1.0f;      // Высокая упругость для мячей
     body.angularDamping = 0.1f;   // Затухание вращения
     body.isSleeping = false;
     body.sleepTimer = 0.0f;
@@ -109,8 +112,8 @@ void Scene::addPhysicalCircle(PhysicsWorld& physics, glm::vec2 pos, float radius
 
     // 6. Создаем визуальный объект
     CircleData c{};
-    c.center = pos;
-    c.radius = radius;
+    c.center = pos * phys::PIXELS_PER_METER;
+    c.radius = radius * phys::PIXELS_PER_METER;
     c.color = color;
     c.physicsIndex = static_cast<uint32_t>(bodyIdx); // Связываем визуал с физикой
 
@@ -142,13 +145,13 @@ void Scene::addRandomCircle(PhysicsWorld& physics) {
     static std::mt19937 gen(rd());
 
     // 1. Случайный радиус от 10 до 40 пикселей
-    std::uniform_real_distribution<float> radiusDist(10.0f, 40.0f);
+    std::uniform_real_distribution<float> radiusDist(0.10f, 0.40f);
     float radius = radiusDist(gen);
 
     // 2. Случайная позиция (X и Y)
     // Важно: вычитаем радиус из краев, чтобы шар не появлялся наполовину за экраном
-    std::uniform_real_distribution<float> posXDist(radius, WIDTH - radius);
-    std::uniform_real_distribution<float> posYDist(radius, HEIGHT - radius);
+    std::uniform_real_distribution<float> posXDist(radius, WIDTH/phys::PIXELS_PER_METER - radius);
+    std::uniform_real_distribution<float> posYDist(radius, HEIGHT / phys::PIXELS_PER_METER - radius);
     glm::vec2 pos = { posXDist(gen), posYDist(gen) };
 
     // 3. Случайный цвет (RGB от 0.0 до 1.0, альфа = 1.0)
@@ -177,7 +180,6 @@ void Scene::addPhysicalPolygon(PhysicsWorld& physics, glm::vec2 pos,
     // 1. Создаем физическое тело
     Rigidbody2D body;
     body.type = BodyType::Dynamic;
-    body.transform.p = phys::Vec2(pos.x, pos.y);
     body.transform.q.SetIdentity(); // Угол поворота теперь определяется самими вершинами
 
     // 2. Создаем форму (произвольный выпуклый четырёхугольник)
@@ -189,14 +191,17 @@ void Scene::addPhysicalPolygon(PhysicsWorld& physics, glm::vec2 pos,
     for (size_t i = 0; i < localVerts.size(); ++i) {
         physVerts[i] = phys::Vec2(localVerts[i].x, localVerts[i].y);
     }
-
-    // Передаем вершины в Box2D (он сам сделает их выпуклыми и найдет центр)
+    // 3. Вычисляем массу и момент инерции
     shape->Set(physVerts, static_cast<int32_t>(localVerts.size()));
     body.shape = shape;
-
-    // 3. Вычисляем массу и момент инерции
     phys::MassData massData;
     shape->ComputeMass(&massData, density);
+    // Передаем вершины в Box2D (он сам сделает их выпуклыми и найдет центр)
+    body.localCenter = massData.center;
+
+    // 2. Сдвигаем позицию тела так, чтобы Origin остался в точке pos
+    // (при повороте на 0 градусов: world_origin = transform.p - localCenter)
+    body.transform.p = phys::Vec2(pos.x, pos.y) + body.localCenter;
 
     body.mass = massData.mass;
     body.invMass = (body.mass > 0.0f) ? 1.0f / body.mass : 0.0f;
@@ -206,7 +211,7 @@ void Scene::addPhysicalPolygon(PhysicsWorld& physics, glm::vec2 pos,
     // 4. Физические свойства
     body.friction = 0.3f;
     body.restitution = 0.2f;
-    body.angularDamping = 0.1f;
+    body.angularDamping = 0.0f;
     body.isSleeping = false;
     body.velocity = { 0,0 };
 
@@ -230,8 +235,8 @@ void Scene::addRandomPolygon(PhysicsWorld& physics) {
     static std::mt19937 gen(rd());
 
     // 1. Случайная позиция центра
-    std::uniform_real_distribution<float> posXDist(100.0f, WIDTH - 100.0f);
-    std::uniform_real_distribution<float> posYDist(100.0f, HEIGHT - 100.0f);
+    std::uniform_real_distribution<float> posXDist(1.0f, WIDTH/ phys::PIXELS_PER_METER - 1.0f);
+    std::uniform_real_distribution<float> posYDist(1.0f, HEIGHT / phys::PIXELS_PER_METER - 1.0f);
     glm::vec2 pos = { posXDist(gen), posYDist(gen) };
 
     // 2. Случайное количество вершин (от 3 до 8)
@@ -239,7 +244,7 @@ void Scene::addRandomPolygon(PhysicsWorld& physics) {
     int numVertices = vertexCountDist(gen);
 
     // 3. Генерируем вершины (локально вокруг 0,0)
-    std::uniform_real_distribution<float> sizeDist(15.0f, 50.0f);
+    std::uniform_real_distribution<float> sizeDist(0.150f, 0.50f);
 
     // Уменьшаем разброс угла в зависимости от количества вершин, 
     // чтобы фигура не получилась самопересекающейся
@@ -291,4 +296,103 @@ void Scene::addRandomPolygon(PhysicsWorld& physics) {
 
     // 6. Вызываем общую функцию создания полигона
     addPhysicalPolygon(physics, pos, localVerts, color, density);
+}
+
+void Scene::addStaticChain(PhysicsWorld& physics, const std::vector<glm::vec2>& points,
+    glm::vec4 color, float thickness)
+{
+    if (points.size() < 2) return; // Нужно хотя бы 2 точки для линии
+
+    Rigidbody2D body;
+    body.type = BodyType::Static;
+    body.transform.p = phys::Vec2(0.0f, 0.0f); // Для статики координаты точек могут быть мировыми
+    body.transform.q.SetIdentity();
+
+    phys::ChainShape* shape = new phys::ChainShape();
+
+    std::vector<phys::Vec2> physVerts;
+    physVerts.reserve(points.size());
+    for (const auto& p : points) {
+        physVerts.push_back(phys::Vec2(p.x, p.y));
+    }
+
+    // CreateChain создает цепочку сегментов
+    shape->CreateChain(physVerts.data(), static_cast<int32_t>(physVerts.size()));
+    body.shape = shape;
+
+    body.mass = 0.0f;
+    body.invMass = 0.0f;
+    body.inertia = 0.0f;
+    body.invInertia = 0.0f;
+    body.friction = 0.5f;
+    body.restitution = 0.1f;
+
+    size_t bodyIdx = physics.addBody(body);
+
+    // Добавляем визуал
+    Curve curve;
+    for (const auto& p : points) {
+        curve.points.push_back({ p * phys::PIXELS_PER_METER });
+    }
+    curve.color = color;
+    curve.thickness = thickness;
+    curve.physicsIndex = static_cast<uint32_t>(bodyIdx);
+
+    lines.push_back(curve);
+}
+
+void Scene::addRandomChain(PhysicsWorld& physics) {
+    static std::random_device rd;
+    static std::mt19937 gen(rd());
+
+    std::uniform_real_distribution<float> yDist(HEIGHT / phys::PIXELS_PER_METER * 0.4f, HEIGHT / phys::PIXELS_PER_METER * 0.8f);
+    std::uniform_real_distribution<float> stepDist(0.5f / phys::PIXELS_PER_METER, 67.0f / phys::PIXELS_PER_METER);
+
+    // Генерируем "горную" цепочку слева направо
+    std::vector<glm::vec2> points;
+    float currentX = stepDist(gen);
+
+    points.push_back({ currentX, yDist(gen) });
+
+    while (currentX < points[0].x + WIDTH/5) {
+        currentX += stepDist(gen);
+        if (currentX > WIDTH) 
+        {
+            currentX = WIDTH;
+            points.push_back({ currentX, yDist(gen) });
+            break;
+        } else 
+            points.push_back({ currentX, yDist(gen) });
+    }
+    glm::vec4 color = { 0.6f, 0.4f, 0.2f, 1.0f };
+    // Создаем как статическую стену
+    addStaticChain(physics, points, color, 5.0f);
+}
+
+void Scene::changeIndex(int initialIndex, int newIndex)
+{
+    for (Curve& line : lines)
+    {
+        if (line.physicsIndex == initialIndex)
+        {
+            line.physicsIndex = newIndex;
+            return;
+        }
+    }
+    for (PolygonVk& poly : polygons)
+    {
+        if (poly.physicsIndex == initialIndex)
+        {
+            poly.physicsIndex = newIndex;
+            return;
+        }
+    }
+    for (CircleData& circle : circles)
+    {
+        if (circle.physicsIndex == initialIndex)
+        {
+            circle.physicsIndex = newIndex;
+            return;
+        }
+    }
 }
