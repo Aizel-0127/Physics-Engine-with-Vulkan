@@ -39,6 +39,10 @@ const uint32_t maxPolygonVerticesVulkan = 8;
 static constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2;
 static constexpr uint32_t MAX_CIRCLES = 100;
 static constexpr uint32_t MAX_TOTAL_POINTS = 10000; //Максимальное кол-во точек, которое может обработаться при отрисовке всех линий (Curve из Primitives.h) 
+const float MAX_LINEAR_VELOCITY = 100.0f; // м/с
+const float MAX_ANGULAR_VELOCITY = 50.0f; // рад/с
+const float maxWallSpeed = 50.0f;
+const float FLOAT_EPS = 1e-5f;
 
 struct QueueFamilyIndices {
     std::optional<uint32_t> graphicsFamily;

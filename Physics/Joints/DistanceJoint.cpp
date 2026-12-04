@@ -69,12 +69,10 @@ float32 DistanceJoint::GetLength(std::vector<Rigidbody2D>& bodies) const
     phys::Vec2 cA = bodies[m_bodyA].transform.p;
     phys::Rot qA = bodies[m_bodyA].transform.q;
     phys::Vec2 vA = bodies[m_bodyA].velocity;
-    float wA = bodies[m_bodyA].angularVelocity;
 
     phys::Vec2 cB = bodies[m_bodyB].transform.p;
     phys::Rot qB = bodies[m_bodyB].transform.q;
     phys::Vec2 vB = bodies[m_bodyB].velocity;
-    float wB = bodies[m_bodyB].angularVelocity;
 
     // Поскольку центр масс совпадает с центром тела, локальный центр = (0,0)
     // m_localCenterA и m_localCenterB считаем нулевыми
@@ -96,6 +94,7 @@ float32 DistanceJoint::GetLength(std::vector<Rigidbody2D>& bodies) const
 
 void DistanceJoint::InitVelocityConstraints(std::vector<Rigidbody2D>& bodies, float dt, float dtRatio, bool warmStarting)
 {
+    PHYS_NOT_USED(dt);
     // 1. Берем параметры масс и инерции прямо из тел
     m_invMassA = bodies[m_bodyA].invMass;
     m_invMassB = bodies[m_bodyB].invMass;
@@ -296,7 +295,7 @@ bool DistanceJoint::SolvePositionConstraints(std::vector<Rigidbody2D>& bodies)
     phys::Vec2 cB = bodies[m_bodyB].transform.p;
     phys::Rot qB = bodies[m_bodyB].transform.q;
 
-    // Локальные центры масс у нас (0,0)
+    // Локальные центры масс
     phys::Vec2 rA = phys::Mul(qA, m_localAnchorA - bodies[m_bodyA].localCenter);
     phys::Vec2 rB = phys::Mul(qB, m_localAnchorB - bodies[m_bodyB].localCenter);
 

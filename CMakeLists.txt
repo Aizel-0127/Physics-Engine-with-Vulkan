@@ -122,6 +122,7 @@ add_executable(GameA
     Scene.h
     PhysicsWorld.h
 
+    Physics/Rigidbody2D.h
     Physics/PhysicsSettings.h
     Physics/PhysicsMath.h
     Physics/PhysicsMath.cpp
@@ -148,6 +149,12 @@ add_executable(GameA
     Physics/Joints/DistanceJoint.cpp
     Physics/Joints/RevoluteJoint.h
     Physics/Joints/RevoluteJoint.cpp
+    Physics/Joints/FrictionJoint.h
+    Physics/Joints/MouseJoint.h
+    Physics/Joints/WeldJoint.h
+    Physics/Joints/FrictionJoint.cpp
+    Physics/Joints/MouseJoint.cpp
+    Physics/Joints/WeldJoint.cpp
 
 
     # --- Скомпилированные шейдеры ---

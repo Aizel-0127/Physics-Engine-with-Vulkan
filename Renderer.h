@@ -7,6 +7,11 @@ class ResourceManager;
 class Scene;
 class PhysicsWorld;
 
+struct Camera {
+    glm::vec2 center{ 0.0f };   // в метрах; по умолчанию = worldBounds.Center()
+    float     zoom = 1.0f;    // 1 = камера == worldBounds
+};
+
 class Renderer
 {
 private:
@@ -23,6 +28,7 @@ public:
     // Семафоры для синхронизации передачи владения
     std::vector<VkSemaphore> imageOwnershipSemaphores; // По одному на каждое изображение
     uint32_t currentFrame = 0;
+    Camera camera;
 
 
     void recordPresentOwnershipRelease(QueueFamilyIndices queueFamilyIndices, SwapchainManager& swapchain, uint32_t imageIndex);

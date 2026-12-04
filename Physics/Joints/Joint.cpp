@@ -21,39 +21,43 @@
 #include "Joint.h"
 #include "DistanceJoint.h"
 //#include <Box2D/Dynamics/Joints/WheelJoint.hpp>
-//#include <Box2D/Dynamics/Joints/MouseJoint.hpp>
+#include "MouseJoint.h"
 #include "RevoluteJoint.h"
 //#include <Box2D/Dynamics/Joints/PrismaticJoint.hpp>
 //#include <Box2D/Dynamics/Joints/PulleyJoint.hpp>
 //#include <Box2D/Dynamics/Joints/GearJoint.hpp>
-//#include <Box2D/Dynamics/Joints/WeldJoint.hpp>
-//#include <Box2D/Dynamics/Joints/FrictionJoint.hpp>
+#include "WeldJoint.h"
+#include "FrictionJoint.h"
 //#include <Box2D/Dynamics/Joints/RopeJoint.hpp>
 //#include <Box2D/Dynamics/Joints/MotorJoint.hpp>
 //#include "../../PhysicsWorld.h"
 
 #include <new>
 
+
 namespace phys
 {
 
-Joint* Joint::Create(const JointDef* def)
+std::unique_ptr<phys::Joint> Joint::Create(const JointDef* def)
 {
-	Joint* joint = NULL;
 
 	switch (def->type)
 	{
 	case e_distanceJoint:
 		{
-			joint = new DistanceJoint(static_cast<const DistanceJointDef*>(def));
+			return std::unique_ptr<phys::Joint>(
+				new phys::DistanceJoint(static_cast<const phys::DistanceJointDef*>(def))
+				);
 		}
 		break;
 
-	//case e_mouseJoint:
-	//	{
-	//		joint = new MouseJoint(static_cast<const MouseJointDef*>(def));
-	//	}
-	//	break;
+	case e_mouseJoint:
+		{
+		return std::unique_ptr<phys::Joint>(
+			new phys::MouseJoint(static_cast<const phys::MouseJointDef*>(def))
+			);
+		}
+		break;
 
 	//case e_prismaticJoint:
 	//	{
@@ -63,7 +67,9 @@ Joint* Joint::Create(const JointDef* def)
 
 	case e_revoluteJoint:
 		{
-			joint = new RevoluteJoint(static_cast<const RevoluteJointDef*>(def));
+		return std::unique_ptr<phys::Joint>(
+			new phys::RevoluteJoint(static_cast<const phys::RevoluteJointDef*>(def))
+			);
 		}
 		break;
 
@@ -85,17 +91,21 @@ Joint* Joint::Create(const JointDef* def)
 	//	}
 	//	break;
 
-	//case e_weldJoint:
-	//	{
-	//		joint = new WeldJoint(static_cast<const WeldJointDef*>(def));
-	//	}
-	//	break;
- //       
-	//case e_frictionJoint:
-	//	{
-	//		joint = new FrictionJoint(static_cast<const FrictionJointDef*>(def));
-	//	}
-	//	break;
+	case e_weldJoint:
+		{
+		return std::unique_ptr<phys::Joint>(
+			new phys::WeldJoint(static_cast<const phys::WeldJointDef*>(def))
+		);
+		}
+		break;
+        
+	case e_frictionJoint:
+		{
+		return std::unique_ptr<phys::Joint>(
+			new phys::FrictionJoint(static_cast<const phys::FrictionJointDef*>(def))
+		);
+		}
+		break;
 
 	//case e_ropeJoint:
 	//	{
@@ -114,7 +124,7 @@ Joint* Joint::Create(const JointDef* def)
 		break;
 	}
 
-	return joint;
+	return nullptr;
 }
 
 void Joint::Destroy(Joint* joint)

@@ -165,6 +165,44 @@ void SwapchainManager::createSwapChain(VulkanContext& context)
     vkGetSwapchainImagesKHR(context.device, swapChain, &imageCount, swapChainImages.data());
 }
 
+//void SwapchainManager::recreateSwapChain(VulkanContext& context, Renderer& renderer) {
+//    int width = currentWidth, height = currentHeight;
+//    if (width == 0 || height == 0) return;
+//
+//    // УБРАНО: vkDeviceWaitIdle(context.device); <-- Из-за этого были фризы!
+//    // Вместо этого мы будем ждать fence'ы прямо в Renderer::drawFrame.
+//
+//    cleanupSwapChain();
+//    createSwapChain(context);
+//    createImageViews();
+//    if (context.MSAAEnabled()) {
+//        createColorResources(context);
+//    }
+//
+//    // Оптимизация: пересоздаем семафоры ТОЛЬКО если изменилось количество изображений
+//    if (renderFinishedSemaphores.size() != swapChainImages.size()) {
+//        for (auto sem : renderFinishedSemaphores) {
+//            vkDestroySemaphore(context.device, sem, nullptr);
+//        }
+//        renderFinishedSemaphores.resize(swapChainImages.size());
+//
+//        VkSemaphoreCreateInfo semaphoreInfo{};
+//        semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+//        for (size_t i = 0; i < swapChainImages.size(); i++) {
+//            if (vkCreateSemaphore(context.device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]) != VK_SUCCESS) {
+//                throw std::runtime_error("failed to create synchronization objects for a frame!");
+//            }
+//        }
+//    }
+//
+//    if (context.queueFamilyIndices.graphicsFamily.value() != context.queueFamilyIndices.presentFamily.value()) {
+//        vkResetCommandPool(context.device, renderer.presentCommandPool, 0);
+//        for (size_t i = 0; i < swapChainImages.size(); i++) {
+//            renderer.recordPresentOwnershipRelease(context.queueFamilyIndices, *this, static_cast<uint32_t>(i));
+//        }
+//    }
+//}
+
 void SwapchainManager::recreateSwapChain(VulkanContext& context, Renderer& renderer) {
 
     int width = currentWidth, height = currentHeight;

@@ -9,6 +9,8 @@
 #include "imgui_impl_vulkan.h"
 #include "imgui_impl_glfw.h"
 
+#include "MainWindow.h"
+
 void Renderer::createPresentCommandResources(QueueFamilyIndices queueFamilyIndices, SwapchainManager& swapchain)
 {
     if (queueFamilyIndices.graphicsFamily.value() == queueFamilyIndices.presentFamily.value()) {
@@ -159,10 +161,13 @@ void Renderer::drawFrame(
     }
 
     glm::mat4 projection;
-    // Ортографическая проекция: от (0,0) до (WIDTH, HEIGHT), ось Y вниз
-    projection = glm::ortho(0.0f, static_cast<float>(WIDTH),
-        0.0f, static_cast<float>(HEIGHT), -1.0f, 1.0f);
-
+    assert(physicsWorld.worldBounds.x_max > 0.0f || physicsWorld.worldBounds.y_max > 0.0f);   //Если окно свёрнуто - не рендерим картинку
+    //projection = computeProjection(physicsWorld.worldBounds, camera);
+    projection = glm::ortho(
+        physicsWorld.worldBounds.x_min, physicsWorld.worldBounds.x_max,
+        physicsWorld.worldBounds.y_min, physicsWorld.worldBounds.y_max,
+        -1.0f, 1.0f
+    );
     // 1. Ждём, пока GPU закончит с командным буфером текущего кадра
     vkWaitForFences(context.device, 1, &inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
 
@@ -176,15 +181,6 @@ void Renderer::drawFrame(
         VK_NULL_HANDLE,
         &imageIndex
     );
-
-    // Обработка VK_ERROR_OUT_OF_DATE_KHR — swapchain устарел
-    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-        swapchain.recreateSwapChain(context, *this);
-        return;
-    }
-    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
-        throw std::runtime_error("failed to acquire swap chain image!");
-    }
     // 3. Обновляем UBO данными кругов
     resources.updateCircleUniformBuffer(scene,currentFrame);
 
@@ -392,6 +388,8 @@ void Renderer::drawFrame(
         }
     }
 #pragma endregion
+#pragma region ImGUI
+
     // --- 1. Начинаем запись данных для ImGui (на CPU) ---
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
@@ -460,48 +458,20 @@ void Renderer::drawFrame(
     }
     if (ImGui::SliderFloat("G-Constant", &physicsWorld.gravitySettings.gravitationalConstant, 0.0f, 200000.0f)) {}
     if (ImGui::Button("Clear Scene")) {
-        auto bodies = physicsWorld.getBodies();
-        bool next_body = false;
-        std::vector<int> notDeletedBodies;
-        for ( int i = 0; i < bodies.size();i++) //Очищает тела из массивов для презентации, если тела динамические
-        {
-            next_body = false;
-            if (bodies[i].invMass != 0)
-            {
-                for (int j = scene.lines.size() - 1; j >= 0; j--)
-                    if (scene.lines[j].physicsIndex == i)
-                    {
-                        scene.lines.erase(scene.lines.begin() + j);
-                        next_body = false;
-                    }
-                if (next_body)
-                    continue;
-                for (int j = scene.polygons.size() - 1; j >= 0; j--)
-                    if (scene.polygons[j].physicsIndex == i)
-                    {
-                        scene.polygons.erase(scene.polygons.begin() + j);
-                        next_body = true;
-                    }
-                if (next_body)
-                    continue;
-                
-                for (int j = scene.circles.size() - 1; j >= 0; j--)
-                    if (scene.circles[j].physicsIndex == i)
-                    {
-                        scene.circles.erase(scene.circles.begin() + j);
-                        next_body = true;
-                    }
+        std::vector<size_t> toRemove;
+        const auto& bodies = physicsWorld.getBodies();
+
+        // Находим индексы всех динамических тел
+        for (size_t i = 0; i < bodies.size(); ++i) {
+            if (bodies[i].invMass != 0) {
+                toRemove.push_back(i);
             }
-            else 
-                notDeletedBodies.push_back(i);
         }
-        for (int i = 0; i < notDeletedBodies.size(); i++)
-        {
-            if (notDeletedBodies[i] != i)
-                scene.changeIndex(notDeletedBodies[i], i);
+
+        if (!toRemove.empty()) {
+            std::vector<uint32_t> oldToNew = physicsWorld.removeBodies(toRemove);
+            scene.updateSceneIndices(oldToNew);
         }
-        physicsWorld.clearBodies(); //Очищает тела из массивов для симуляции физики, если тела динамические
-        // Очистить scene.circles и physicsWorld.getBodies()
     }
     if (ImGui::Button("Add Circle")) {
         scene.addRandomCircle(physicsWorld);
@@ -516,7 +486,7 @@ void Renderer::drawFrame(
 
     // --- 3. Завершаем запись данных для ImGui ---
     ImGui::Render();
-
+#pragma endregion
     // Начинаем GPU-зону для всего прохода рендеринга
     TracyVkZone(tracyVkCtx, graphicsCommandBuffers[currentFrame], "Main Render Pass");
     vkCmdBeginRendering(graphicsCommandBuffers[currentFrame], &renderingInfo);
@@ -540,7 +510,7 @@ void Renderer::drawFrame(
         VK_SHADER_STAGE_VERTEX_BIT,
         0, sizeof(glm::mat4), &projection);
     // 9. Привязываем pipeline и descriptor set
-    #pragma region QuadDraw
+#pragma region QuadDraw
         if (!scene.polygons.empty()) {
                 vkCmdBindPipeline(graphicsCommandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.quadPipeline);
                 VkBuffer vertexBuffers[] = { resources.quadVertexBuffers[currentFrame] }; // Берем VRAM буфер
@@ -552,7 +522,7 @@ void Renderer::drawFrame(
 
     
     
-    #pragma region CircleDraw
+#pragma region CircleDraw
         vkCmdBindPipeline(graphicsCommandBuffers[currentFrame],
             VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines.circlePipeline);
         vkCmdBindDescriptorSets(graphicsCommandBuffers[currentFrame],

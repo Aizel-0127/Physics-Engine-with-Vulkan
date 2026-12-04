@@ -800,6 +800,7 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClInclude Include="C:\Prog\GameA\PipelineManager.h" />
     <ClInclude Include="C:\Prog\GameA\Scene.h" />
     <ClInclude Include="C:\Prog\GameA\PhysicsWorld.h" />
+    <ClInclude Include="C:\Prog\GameA\Physics\Rigidbody2D.h" />
     <ClInclude Include="C:\Prog\GameA\Physics\PhysicsSettings.h" />
     <ClInclude Include="C:\Prog\GameA\Physics\PhysicsMath.h" />
     <ClCompile Include="C:\Prog\GameA\Physics\PhysicsMath.cpp" />
@@ -825,6 +826,12 @@ if %errorlevel% neq 0 goto :VCEnd</Command>
     <ClCompile Include="C:\Prog\GameA\Physics\Joints\DistanceJoint.cpp" />
     <ClInclude Include="C:\Prog\GameA\Physics\Joints\RevoluteJoint.h" />
     <ClCompile Include="C:\Prog\GameA\Physics\Joints\RevoluteJoint.cpp" />
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\FrictionJoint.h" />
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\MouseJoint.h" />
+    <ClInclude Include="C:\Prog\GameA\Physics\Joints\WeldJoint.h" />
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\FrictionJoint.cpp" />
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\MouseJoint.cpp" />
+    <ClCompile Include="C:\Prog\GameA\Physics\Joints\WeldJoint.cpp" />
     <None Include="C:\Prog\GameA\build\Debug\CircleShader.vert.spv">
     </None>
     <None Include="C:\Prog\GameA\build\Debug\CircleShader.frag.spv">

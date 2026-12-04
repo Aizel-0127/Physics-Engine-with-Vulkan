@@ -3,13 +3,24 @@
 #include "SwapchainManager.h"
 #include "Scene.h"
 #include <imgui.h>
+
+#include "Physics/PhysicsSettings.h"
 void ResourceManager::updateCircleUniformBuffer(Scene& scene, uint32_t currentImage)
 {
     // 1. Копируем данные кругов в mapped UBO текущего кадра
-    
+  /*  for (int i = 0; i < scene.circles.size(); i++)
+    {
+        scene.circles[i].center *= phys::PIXELS_PER_METER;
+        scene.circles[i].radius *= phys::PIXELS_PER_METER;
+    }*/
     memcpy(uniformBuffersMapped[currentImage],
         scene.circles.data(),
         scene.circles.size() * sizeof(CircleData));
+   /* for (int i = 0; i < scene.circles.size(); i++)
+    {
+        scene.circles[i].center /= phys::PIXELS_PER_METER;
+        scene.circles[i].radius /= phys::PIXELS_PER_METER;
+    }*/
 }
 
 void ResourceManager::createBuffer(VkPhysicalDevice physicalDevice,

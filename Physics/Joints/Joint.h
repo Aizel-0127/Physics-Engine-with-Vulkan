@@ -23,6 +23,7 @@
 
 #include "../PhysicsMath.h"
 #include "../Rigidbody2D.h"
+#include <memory>
 
 namespace phys
 {
@@ -115,9 +116,11 @@ namespace phys
 
 		/// Get the first body attached to this joint.
 		uint32 GetBodyA();
+		void SetBodyA(uint32);
 
 		/// Get the second body attached to this joint.
 		uint32 GetBodyB();
+		void SetBodyB(uint32);
 
 		/// Get the anchor point on bodyA in world coordinates.
 		virtual Vec2 GetAnchorA(std::vector<Rigidbody2D>& bodies) const = 0;
@@ -152,7 +155,7 @@ namespace phys
 
 		/// Shift the origin for any points stored in world coordinates.
 		virtual void ShiftOrigin(const Vec2& newOrigin) { PHYS_NOT_USED(newOrigin);  }
-		static Joint* Create(const JointDef* def);
+		static std::unique_ptr<phys::Joint> Create(const JointDef* def);
 		static void Destroy(Joint* joint);
 
 
@@ -196,6 +199,14 @@ namespace phys
 	inline uint32 Joint::GetBodyB()
 	{
 		return m_bodyB;
+	}
+	inline void Joint::SetBodyA(uint32 newBodyA)
+	{
+		m_bodyA = newBodyA;
+	}
+	inline void Joint::SetBodyB(uint32 newBodyB)
+	{
+		m_bodyB = newBodyB;
 	}
 
 	inline Joint* Joint::GetNext()

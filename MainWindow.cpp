@@ -3,6 +3,8 @@
 #include "Physics/PhysicsMath.h"
 #include "Physics/Joints/RevoluteJoint.h"
 #include "Physics/Joints/DistanceJoint.h"
+#include "Physics/PolygonShape.h"
+#include "Physics/CircleShape.h"
 
 
 void MainApp::mainLoop()
@@ -39,6 +41,7 @@ void MainApp::renderLoop()
     auto lastTime = std::chrono::high_resolution_clock::now();
     while (isRunning)
     {
+        WindowRect now = readWindowRect(hwnd);
         auto currentTime = std::chrono::high_resolution_clock::now();
         float deltaTime = std::chrono::duration<float>(currentTime - lastTime).count();
         if (debugSettings.targetFPS != 0)
@@ -62,28 +65,25 @@ void MainApp::renderLoop()
             }
         }
         lastTime = currentTime;
-        RECT rect;
-        if (GetClientRect(hwnd, &rect)) // Получаем актуальный размер клиентской области
-        {
-            int width = rect.right - rect.left;
-            int height = rect.bottom - rect.top;
+        //RECT rect;
+        //if (GetClientRect(hwnd, &rect)) // Получаем актуальный размер клиентской области
+        //{
+        //    int width = rect.right - rect.left;
+        //    int height = rect.bottom - rect.top;
 
-            // Если размер изменился по сравнению с текущим swapchain
-            if (width > 0 && height > 0 && (width != swapchain.currentWidth || height != swapchain.currentHeight))
-            {
-                swapchain.currentWidth = width;
-                swapchain.currentHeight = height;
-                swapchain.framebufferResized = true; // Сигнализируем о необходимости пересоздать swapchain
-            }
-        }
+        //    // Если размер изменился по сравнению с текущим swapchain
+        //    if (width > 0 && height > 0 && (width != swapchain.currentWidth || height != swapchain.currentHeight))
+        //    {
+        //        swapchain.currentWidth = width;
+        //        swapchain.currentHeight = height;
+        //        swapchain.framebufferResized = true; // Сигнализируем о необходимости пересоздать swapchain
+        //    }
+        //}
 
-        if (swapchain.currentWidth == 0 || swapchain.currentHeight == 0) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            continue;
-        }
+       
         // 1. Обновляем физику
         physicsWorld.update(deltaTime, debugSettings.timeScale);
-
+        cleanupOutOfBounds();
         // 2. Синхронизируем визуальные объекты с физическими
         const auto& bodies = physicsWorld.getBodies();
 
@@ -91,11 +91,35 @@ void MainApp::renderLoop()
         for (auto& circle : scene.circles) {
             if (circle.physicsIndex != UINT32_MAX && circle.physicsIndex < bodies.size()) {
                 const auto& body = bodies[circle.physicsIndex];
-                circle.center = { body.transform.p.x * phys::PIXELS_PER_METER, body.transform.p.y * phys::PIXELS_PER_METER };
+                circle.center = { body.transform.p.x, body.transform.p.y};
             }
         }
-        renderer.drawFrame(context, swapchain, pipelines, resources, scene,physicsWorld, debugSettings, tracyVkCtx);
         
+        if (now.isValid())
+        {
+
+            if (!prevWindow.isValid())
+                prevWindow = now;
+            int dLeft = now.x - prevWindow.x;
+            int dRight = (now.x + now.w) - (prevWindow.x + prevWindow.w);
+            int dTop = now.y - prevWindow.y;
+            int dBottom = (now.y + now.h) - (prevWindow.y + prevWindow.h);
+
+            WorldBounds old_wb = physicsWorld.worldBounds;
+            physicsWorld.worldBounds.x_min += dLeft / phys::PIXELS_PER_METER;
+            physicsWorld.worldBounds.x_max += dRight / phys::PIXELS_PER_METER;
+            physicsWorld.worldBounds.y_min += dTop / phys::PIXELS_PER_METER;
+            physicsWorld.worldBounds.y_max += dBottom / phys::PIXELS_PER_METER;
+
+            updateWalls(old_wb, physicsWorld.worldBounds, deltaTime);
+            prevWindow = now;
+            renderer.drawFrame(context, swapchain, pipelines, resources, scene, physicsWorld, debugSettings, tracyVkCtx);
+        }
+        else
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
         FrameMark;
     }
 }
@@ -237,21 +261,23 @@ void MainApp::initScene() {
 }
 
 void MainApp::initTestSceneJoints() {
+    physicsWorld.worldBounds.x_max = WIDTH / phys::PIXELS_PER_METER;
+    physicsWorld.worldBounds.y_max = HEIGHT / phys::PIXELS_PER_METER;
     // 1. Базовые стены
     float wallThickness = 1.0f;
     glm::vec4 wallColor = { 0.3f, 0.3f, 0.3f, 1.0f };
-    scene.addStaticQuad(physicsWorld, { WIDTH / phys::PIXELS_PER_METER / 2.0f, HEIGHT / phys::PIXELS_PER_METER + wallThickness / 2.0f }, { WIDTH / phys::PIXELS_PER_METER / 2.0f, wallThickness / 2.0f }, wallColor);
-    scene.addStaticQuad(physicsWorld, { WIDTH / phys::PIXELS_PER_METER / 2.0f, -wallThickness / 2.0f }, { WIDTH / phys::PIXELS_PER_METER / 2.0f, wallThickness / 2.0f }, wallColor);
-    scene.addStaticQuad(physicsWorld, { -wallThickness / 2.0f, HEIGHT / phys::PIXELS_PER_METER / 2.0f }, { wallThickness / 2.0f, HEIGHT / phys::PIXELS_PER_METER / 2.0f }, wallColor);
-    scene.addStaticQuad(physicsWorld, { WIDTH / phys::PIXELS_PER_METER + wallThickness / 2.0f, HEIGHT / phys::PIXELS_PER_METER / 2.0f }, { wallThickness / 2.0f, HEIGHT / phys::PIXELS_PER_METER / 2.0f }, wallColor);
+    scene.addStaticQuad(physicsWorld, { physicsWorld.worldBounds.x_max / 2, physicsWorld.worldBounds.y_max + wallThickness / 2.0f }, { physicsWorld.worldBounds.x_max / 2.0f, wallThickness / 2.0f }, wallColor);
+    scene.addStaticQuad(physicsWorld, { physicsWorld.worldBounds.x_max / 2.0f, -wallThickness / 2.0f }, { physicsWorld.worldBounds.x_max / 2.0f, wallThickness / 2.0f }, wallColor);
+    scene.addStaticQuad(physicsWorld, { -wallThickness / 2.0f, physicsWorld.worldBounds.y_max / 2.0f }, { wallThickness / 2.0f, physicsWorld.worldBounds.y_max / 2.0f }, wallColor);
+    scene.addStaticQuad(physicsWorld, { physicsWorld.worldBounds.x_max + wallThickness / 2.0f, physicsWorld.worldBounds.y_max / 2.0f }, { wallThickness / 2.0f, physicsWorld.worldBounds.y_max / 2.0f }, wallColor);
 
     // "Крыша" (потолок для креплений)
-    scene.addStaticQuad(physicsWorld, { WIDTH / phys::PIXELS_PER_METER / 2.0f, 1.0f }, { WIDTH / phys::PIXELS_PER_METER / 2.0f, 0.20f }, { 0.4f, 0.4f, 0.4f, 1.0f });
+    scene.addStaticQuad(physicsWorld, { physicsWorld.worldBounds.x_max / 2.0f, 1.0f }, { physicsWorld.worldBounds.x_max / 2.0f, 0.20f }, { 0.4f, 0.4f, 0.4f, 1.0f });
     
     size_t ceilingIdx = scene.polygons.back().physicsIndex;
     physicsWorld.getBodiesNotConst()[ceilingIdx].friction = 0;
     physicsWorld.getBodiesNotConst()[ceilingIdx].restitution = 1;
-    float pivotY = 1.20f; // Низ потолка. К этой точке будем крепить маятники.
+    float pivotY = physicsWorld.worldBounds.y_min + 1.20f; // Низ потолка. К этой точке будем крепить маятники.
     float armHeight = 2.50f;
 
     // Вспомогательная лямбда для создания рычага
@@ -270,7 +296,7 @@ void MainApp::initTestSceneJoints() {
         // Позиция центра масс (отступаем от потолка ровно на половину длины рычага)
         // Если угол не 0, центр сместится по X, но мы просто зададим позицию так, чтобы верхушка была у потолка.
         phys::Vec2 topOffset = { rot.s * (armHeight / 2.0f), -rot.c * (armHeight / 2.0f) };
-        glm::vec2 centerPos = { x + topOffset.x, pivotY - topOffset.y +20 };
+        glm::vec2 centerPos = { x + topOffset.x, pivotY - topOffset.y};
 
         scene.addPhysicalPolygon(physicsWorld, centerPos, verts, color, 5.0f);
         size_t bodyIdx = scene.polygons.back().physicsIndex;
@@ -300,7 +326,7 @@ void MainApp::initTestSceneJoints() {
     // 2. Мотор (Маятник крутится сам)
     // =========================================================
     {
-        float x = WIDTH / phys::PIXELS_PER_METER * 0.38f;
+        float x = physicsWorld.worldBounds.x_min + physicsWorld.worldBounds.Width() * 0.38f;
         size_t bodyIdx = createArm(x, 0.0f, { 0.2f, 0.8f, 0.2f, 1.0f }); // Изначально вертикально
 
         phys::RevoluteJointDef def;
@@ -339,7 +365,7 @@ void MainApp::initTestSceneJoints() {
     // 4. Пружинный маятник (DistanceJoint)
     // =========================================================
     {
-        float x = WIDTH / phys::PIXELS_PER_METER * 0.85f;
+        float x = physicsWorld.worldBounds.x_min + physicsWorld.worldBounds.Width() * 0.85f;
 
         // Тяжелый шар
         scene.addPhysicalCircle(physicsWorld, { x, 3.50f }, 0.40f, { 0.2f, 0.5f, 0.8f, 1.0f }, 20.0f);
@@ -372,4 +398,150 @@ int main() {
     }
 
     return EXIT_SUCCESS;
+}
+
+WindowRect readWindowRect(HWND hwnd)
+{
+    RECT rect;
+    GetClientRect(hwnd, &rect); // Получаем актуальный размер клиентской области
+
+    // Инициализируем точку левым верхним углом клиентской области (0, 0)
+    POINT p = { 0, 0 };
+
+    // Передаем адрес переменной p
+    ClientToScreen(hwnd, &p); // Получаем координаты клиентской области на экране
+
+    WindowRect resRect;
+    resRect.h = rect.bottom - rect.top;
+    resRect.w = rect.right - rect.left;
+
+    // Теперь p - это обычная структура, поэтому используем точку (.), а не стрелку (->)
+    resRect.x = p.x;
+    resRect.y = p.y;
+
+    return resRect;
+}
+
+glm::mat4 computeProjection(const WorldBounds& wb, const Camera& cam)
+{
+    phys::Vec2 c = wb.Center();
+    float halfW = (wb.x_max - wb.x_min) * 0.5f / cam.zoom;
+    float halfH = (wb.y_max - wb.y_min) * 0.5f / cam.zoom;
+    return glm::ortho(c.x - halfW, c.x + halfW,
+        c.y - halfH, c.y + halfH, -1.0f, 1.0f);
+}
+
+void MainApp::updateWalls(const WorldBounds& old_wb, const WorldBounds& new_wb, float dt) {
+    // Если размеры не изменились, ничего не делаем (оптимизация)
+    if (old_wb.Width() == new_wb.Width() && old_wb.Height() == new_wb.Height() &&
+        old_wb.x_min == new_wb.x_min && old_wb.y_min == new_wb.y_min) {
+        for (auto& body : physicsWorld.getBodiesNotConst()) {
+            if (body.type == BodyType::Static) {
+                body.velocity = { 0.0f,0.0f };
+            }
+        }
+        return;
+    }
+
+    float scaleX = new_wb.Width() / old_wb.Width();
+    float scaleY = new_wb.Height() / old_wb.Height();
+
+    if (std::abs(scaleX - 1.0f) > FLOAT_EPS && std::abs(scaleY - 1.0f) > FLOAT_EPS) {
+        physicsWorld.clearPersistentContacts();
+    }
+
+    auto& bodies = physicsWorld.getBodiesNotConst();
+    // Проходим по всем полигонам сцены, чтобы найти статические тела
+    for (auto& poly : scene.polygons) {
+        if (poly.physicsIndex == UINT32_MAX) continue;
+
+        Rigidbody2D& body = bodies[poly.physicsIndex];
+        if (body.type != BodyType::Static) continue;
+
+        // 1. Обновляем позицию (переводим в относительные координаты и обратно)
+        float tx = (body.transform.p.x - old_wb.x_min) / old_wb.Width();
+        float ty = (body.transform.p.y - old_wb.y_min) / old_wb.Height();
+
+        phys::Vec2 new_p = {
+            new_wb.x_min + tx * new_wb.Width(),
+            new_wb.y_min + ty * new_wb.Height()
+        };
+
+        // Задаем скорость для физики (чтобы мячи отскакивали от движущихся стен)
+        if (dt > 0.0f) {
+            body.velocity = (new_p - body.transform.p);
+            body.velocity.x /= dt;
+            body.velocity.y /= dt;
+            float speedSq = body.velocity.LengthSquared();
+            if (speedSq > maxWallSpeed * maxWallSpeed) {
+                body.velocity *= maxWallSpeed / std::sqrt(speedSq);
+            }
+        }
+        else {
+            body.velocity = { 0.0f, 0.0f };
+        }
+        body.transform.p = new_p;
+        body.angularVelocity = 0.0f;
+
+        // 2. Обновляем визуальные локальные вершины
+        for (int i = 0; i < poly.vertexCount; ++i) {
+            poly.points[i].x *= scaleX;
+            poly.points[i].y *= scaleY;
+        }
+
+        // 3. Обновляем физическую форму (цикл по всем формам тела)
+        for (auto& shapePtr : body.shapes) {
+            if (shapePtr->GetType() == phys::Shape::e_polygon) {
+                phys::PolygonShape* shape = static_cast<phys::PolygonShape*>(shapePtr.get());
+
+                phys::Vec2 newVerts[8];
+                for (int i = 0; i < shape->m_count; ++i) {
+                    newVerts[i].x = shape->m_vertices[i].x * scaleX;
+                    newVerts[i].y = shape->m_vertices[i].y * scaleY;
+                }
+                // Пересоздаем полигон (Set пересчитает нормали и центроид)
+                shape->Set(newVerts, shape->m_count);
+            }
+            else if (shapePtr->GetType() == phys::Shape::e_circle) {
+                phys::CircleShape* shape = static_cast<phys::CircleShape*>(shapePtr.get());
+                // Масштабируем радиус и смещение центра круга
+                shape->m_radius *= (scaleX + scaleY) / 2; // (или (scaleX+scaleY)/2 для равномерного масштаба)
+                shape->m_p.x *= scaleX;
+                shape->m_p.y *= scaleY;
+            }
+        }
+
+        // После изменения всех форм НУЖНО пересчитать общий центр масс и инерцию тела!
+        float mass = body.mass;
+        float inertia = body.inertia;
+        body.ComputeMass(1.0f);
+        body.setMass(mass);
+        body.setInertia(inertia);
+    }
+}
+
+void MainApp::cleanupOutOfBounds() {
+    std::vector<size_t> toRemove;
+    const auto& bodies = physicsWorld.getBodies();
+    const auto& wb = physicsWorld.worldBounds;
+    float margin = 20.0f; // На сколько метров можно вылететь за экран перед удалением
+
+    // 1. Ищем, кого нужно удалить
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        if (bodies[i].type != BodyType::Dynamic) continue;
+
+        phys::Vec2 p = bodies[i].transform.p;
+        if (p.x < wb.x_min - margin || p.x > wb.x_max + margin ||
+            p.y < wb.y_min - margin || p.y > wb.y_max + margin) {
+            toRemove.push_back(i);
+        }
+    }
+
+    if (toRemove.empty()) return;
+
+    // 2. Удаляем из физики и получаем карту индексов
+    std::vector<uint32_t> oldToNew = physicsWorld.removeBodies(toRemove);
+
+    // 3. Обновляем картинку
+    scene.updateSceneIndices(oldToNew);
 }

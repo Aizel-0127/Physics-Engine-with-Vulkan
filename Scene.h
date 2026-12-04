@@ -8,22 +8,6 @@ class Scene
 {
 public:
     std::vector<CircleData> circles;
-    //    =  { {
-    //glm::vec2(WIDTH / 2.0f, HEIGHT / 2.0f),  // center
-    //240.0f,                                     // radius
-    //0.0f,                                      // padding
-    //glm::vec4(1.0f, 0.5f, 0.0f, 1.0f)          // color
-    //    },{
-    //glm::vec2(WIDTH / 4.0f, 3.0 * HEIGHT / 4.0f),  // center
-    //100.0f,                                     // radius
-    //0.0f,                                      // padding
-    //glm::vec4(0.0f, 0.5f, 0.7f, 1.0f)          // color
-    //    },{
-    //glm::vec2(WIDTH * 5.0 / 7.0f, HEIGHT * 6.0 / 8.0f),  // center
-    //30.0f,                                     // radius
-    //0.0f,                                      // padding
-    //glm::vec4(0.2f, 0.2f, 0.8f, 1.0f)          // color 
-    //    } };
     std::vector<PolygonVk> polygons;
     std::vector<Vertex> polygonVertices;
     std::vector<Curve> lines;
@@ -39,7 +23,9 @@ public:
         glm::vec4 color, float thickness);
 
     void addRandomChain(PhysicsWorld& physics);
-    void changeIndex(int initialIndex, int newIndex);
+    void changeIndex(uint32_t initialIndex, uint32_t newIndex);
+
+    void updateSceneIndices(const std::vector<uint32_t>& oldToNew);
 
     // Тестовая функция для генерации графика функции (синусоиды)
     void AddSineWave(float startX, float endX, float step, float amplitude, float offsetY, glm::vec4 color, float thickness);

@@ -11,9 +11,7 @@
 void PhysicsWorld::clearBodies()
 {
     for (int i = bodies.size()-1; i >= 0; i--) {
-        if (bodies[i].shape && bodies[i].invMass != 0) {
-            delete bodies[i].shape;
-            bodies[i].shape = nullptr;
+        if (!bodies[i].shapes.empty() && bodies[i].invMass != 0) {
             bodies.erase(bodies.begin() + i);
         }
     }
@@ -36,16 +34,6 @@ void PhysicsWorld::update(float realDeltaTime, float timeScale) {
 }
 
 PhysicsWorld::~PhysicsWorld() {
-    for (auto& body : bodies) {
-        if (body.shape) {
-            delete body.shape;
-            body.shape = nullptr;
-        }
-    }
-    for (phys::Joint* joint : joints) {
-        phys::Joint::Destroy(joint);
-    }
-    joints.clear();
 }
 
 void PhysicsWorld::step(float dt) {
@@ -83,11 +71,12 @@ void PhysicsWorld::step(float dt) {
     }
     applyGravity();
     // 3. Применяем силы пружин
-    for (phys::Joint* joint : joints) {
-        if (joint->GetType() == phys::e_distanceJoint) {
-            static_cast<phys::DistanceJoint*>(joint)->ApplySpringForces(bodies);
+    for (int i = 0; i < joints.size();i++) {
+        if (joints[i]->GetType() == phys::e_distanceJoint) {
+            static_cast<phys::DistanceJoint*>(joints[i].get())->ApplySpringForces(bodies);
         }
     }
+
 
     // 4. Вторая половина шага Верле: обновляем скорость
     for (auto& body : bodies) {
@@ -114,10 +103,10 @@ void PhysicsWorld::step(float dt) {
     //std::cout << "Check 4: " << getTotalEnergy() << std::endl;
     // 2. Поиск столкновений
     
-    for (phys::Joint* joint : joints) {
-        if (joint->IsActive()) {
+    for (int i = 0; i < joints.size(); i++) {
+        if (joints[i]->IsActive()) {
 
-            joint->InitVelocityConstraints(getBodiesNotConst(), dt, 1.0f, true);
+            joints[i]->InitVelocityConstraints(getBodiesNotConst(), dt, 1.0f, true);
         }
     }
     //std::cout << "Check 5: " << getTotalEnergy() << std::endl;
@@ -141,9 +130,9 @@ void PhysicsWorld::step(float dt) {
             solveContactVelocity(cc);
         }
         // Решаем джойнты
-        for (phys::Joint* joint : joints) {
-            if (joint->IsActive()) {
-                joint->SolveVelocityConstraints(getBodiesNotConst());
+        for (int i = 0; i < joints.size(); i++) {
+            if (joints[i]->IsActive()) {
+                joints[i]->SolveVelocityConstraints(getBodiesNotConst());
             }
         }
     }
@@ -155,9 +144,10 @@ void PhysicsWorld::step(float dt) {
         }
 
         bool jointsResolved = true;
-        for (phys::Joint* joint : joints) {
-            if (joint->IsActive()) {
-                if (!joint->SolvePositionConstraints(getBodiesNotConst())) jointsResolved = false;
+        for (int i = 0; i < joints.size(); i++) {
+            if (joints[i]->IsActive()) {
+                if (!joints[i]->SolvePositionConstraints(getBodiesNotConst()))
+                    jointsResolved = false;
             }
         }
 
@@ -192,6 +182,7 @@ void PhysicsWorld::step(float dt) {
             body.sleepTimer = 0.0f;
         }
     }
+   clampVelocities();  //Ограничение линейных и угловых скоростей величинами MAX_LINEAR_VELOCITY и MAX_ANGULAR_VELOCITY
 }
 
 // Вспомогательная функция для получения конкретного ребра из ChainShape
@@ -368,6 +359,13 @@ void PhysicsWorld::solveContactVelocity(ContactConstraint& cc) {
         a->angularVelocity -= a->invInertia * phys::Cross(cp.rA, Pt);
         b->velocity += b->invMass * Pt;
         b->angularVelocity += b->invInertia * phys::Cross(cp.rB, Pt);
+        //if (vn > 0.0f && cp.normalImpulse > 10.0f) {
+        //    // Выведите в консоль: 
+        //    // separation (глубина), normalImpulse, vn, и нормаль cc.normal.x / cc.normal.y
+        //    std::cout << "Stuck! separation: " << cp.separation
+        //        << " impulse: " << cp.normalImpulse
+        //        << " normal: (" << cc.normal.x << ", " << cc.normal.y << ")\n";
+        //}
     }
 }
 
@@ -376,8 +374,8 @@ void PhysicsWorld::prepareContact(ContactConstraint& cc) {
     Rigidbody2D* b = cc.bodyB;
 
     // 1. Получаем радиусы фигур (для кругов - реальный, для полигонов - skin radius)
-    float radiusA = a->shape->m_radius;
-    float radiusB = b->shape->m_radius;
+    float radiusA = a->shapes[cc.shapeIndexA]->m_radius;
+    float radiusB = b->shapes[cc.shapeIndexB]->m_radius;
 
     // 2. Инициализируем WorldManifold
     phys::WorldManifold wm;
@@ -470,8 +468,8 @@ bool PhysicsWorld::solveContactPosition(ContactConstraint& cc) {
     return minSeparation >= -3.0f * phys::linearSlop;
 }
 
-size_t PhysicsWorld::addBody(const Rigidbody2D& body) {
-    bodies.push_back(body);
+size_t PhysicsWorld::addBody(Rigidbody2D body) {
+    bodies.push_back(std::move(body));
     return bodies.size() - 1;
 }
 
@@ -496,97 +494,115 @@ void PhysicsWorld::findCollisions(std::vector<ContactConstraint>& contacts) {
 
             if (a->isSleeping && b->isSleeping) continue;
             if (a->type != BodyType::Dynamic && b->type != BodyType::Dynamic) continue;
-            if (!a->shape || !b->shape) continue;
+            if (a->shapes.empty() || b->shapes.empty()) continue;
 
-            phys::Shape::Type typeA = a->shape->GetType();
-            phys::Shape::Type typeB = b->shape->GetType();
+            // 1. Цикл по всем формам тела A
+            for (size_t k = 0; k < a->shapes.size(); ++k) {
+                // 2. Цикл по всем формам тела B
+                for (size_t p = 0; p < b->shapes.size(); ++p) {
+                    phys::Shape* shapeA = a->shapes[k].get();
+                    phys::Shape* shapeB = b->shapes[p].get();
+                    phys::Shape::Type typeA = shapeA->GetType();
+                    phys::Shape::Type typeB = shapeB->GetType();
 
-            bool isEdgeA = (typeA == phys::Shape::e_edge || typeA == phys::Shape::e_chain);
-            bool isEdgeB = (typeB == phys::Shape::e_edge || typeB == phys::Shape::e_chain);
-            if (isEdgeA && isEdgeB) continue;
+                    bool isEdgeA = (typeA == phys::Shape::e_edge || typeA == phys::Shape::e_chain);
+                    bool isEdgeB = (typeB == phys::Shape::e_edge || typeB == phys::Shape::e_chain);
+                    if (isEdgeA && isEdgeB) continue;
 
-            // Получаем количество сегментов (для обычных фигур это 1)
-            int childCountA = a->shape->GetChildCount();
-            int childCountB = b->shape->GetChildCount();
+                    // Получаем количество сегментов (для обычных фигур это 1)
+                    int childCountA = shapeA->GetChildCount();
+                    int childCountB = shapeB->GetChildCount();
 
-            // Проходим по всем дочерним примитивам (актуально для цепочек)
-            for (int childA = 0; childA < childCountA; ++childA) {
-                for (int childB = 0; childB < childCountB; ++childB) {
+                    // Проходим по всем дочерним примитивам (актуально для цепочек)
+                    for (int childA = 0; childA < childCountA; ++childA) {
+                        for (int childB = 0; childB < childCountB; ++childB) {
 
-                    phys::Manifold manifold{};
-                    Rigidbody2D* ccBodyA = a;
-                    Rigidbody2D* ccBodyB = b;
+                            phys::Manifold manifold{};
+                            Rigidbody2D* ccBodyA = a;
+                            Rigidbody2D* ccBodyB = b;
+                            int ccShapeIndexA = k;
+                            int ccShapeIndexB = p;
 
-                    if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_circle) {
-                        phys::CollideCircles(&manifold,
-                            static_cast<const phys::CircleShape*>(a->shape), a->transform,
-                            static_cast<const phys::CircleShape*>(b->shape), b->transform);
-                    }
-                    else if (typeA == phys::Shape::e_polygon && typeB == phys::Shape::e_polygon) {
-                        phys::CollidePolygons(&manifold,
-                            static_cast<const phys::PolygonShape*>(a->shape), a->transform,
-                            static_cast<const phys::PolygonShape*>(b->shape), b->transform);
-                    }
-                    else if (typeA == phys::Shape::e_polygon && typeB == phys::Shape::e_circle) {
-                        phys::CollidePolygonAndCircle(&manifold,
-                            static_cast<const phys::PolygonShape*>(a->shape), a->transform,
-                            static_cast<const phys::CircleShape*>(b->shape), b->transform);
-                    }
-                    else if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_polygon) {
-                        phys::CollidePolygonAndCircle(&manifold,
-                            static_cast<const phys::PolygonShape*>(b->shape), b->transform,
-                            static_cast<const phys::CircleShape*>(a->shape), a->transform);
-                        // Меняем местами, так как Box2D считал от Полигона (B)
-                        ccBodyA = b;
-                        ccBodyB = a;
-                    }
-                    else if (isEdgeA) {
-                        phys::EdgeShape edge; phys::Transform edgeXf;
-                        GetEdgeFromShape(a->shape, childA, edge, a->transform, edgeXf);
+                            if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_circle) {
+                                phys::CollideCircles(&manifold,
+                                    static_cast<const phys::CircleShape*>(shapeA), a->transform,
+                                    static_cast<const phys::CircleShape*>(shapeB), b->transform);
+                            }
+                            else if (typeA == phys::Shape::e_polygon && typeB == phys::Shape::e_polygon) {
+                                phys::CollidePolygons(&manifold,
+                                    static_cast<const phys::PolygonShape*>(shapeA), a->transform,
+                                    static_cast<const phys::PolygonShape*>(shapeB), b->transform);
+                            }
+                            else if (typeA == phys::Shape::e_polygon && typeB == phys::Shape::e_circle) {
+                                phys::CollidePolygonAndCircle(&manifold,
+                                    static_cast<const phys::PolygonShape*>(shapeA), a->transform,
+                                    static_cast<const phys::CircleShape*>(shapeB), b->transform);
+                            }
+                            else if (typeA == phys::Shape::e_circle && typeB == phys::Shape::e_polygon) {
+                                phys::CollidePolygonAndCircle(&manifold,
+                                    static_cast<const phys::PolygonShape*>(shapeB), b->transform,
+                                    static_cast<const phys::CircleShape*>(shapeA), a->transform);
+                                // Меняем местами, так как Box2D считал от Полигона (B)
+                                ccBodyA = b;
+                                ccBodyB = a;
 
-                        if (typeB == phys::Shape::e_circle) {
-                            phys::CollideEdgeAndCircle(&manifold, &edge, edgeXf,
-                                static_cast<const phys::CircleShape*>(b->shape), b->transform);
-                        }
-                        else {
-                            phys::CollideEdgeAndPolygon(&manifold, &edge, edgeXf,
-                                static_cast<const phys::PolygonShape*>(b->shape), b->transform);
-                        }
-                    }
-                    else if (isEdgeB) {
-                        phys::EdgeShape edge; phys::Transform edgeXf;
-                        GetEdgeFromShape(b->shape, childB, edge, b->transform, edgeXf);
+                                ccShapeIndexA = p;
+                                ccShapeIndexB = k;
+                            }
+                            else if (isEdgeA) {
+                                phys::EdgeShape edge; phys::Transform edgeXf;
+                                GetEdgeFromShape(shapeA, childA, edge, a->transform, edgeXf);
 
-                        if (typeA == phys::Shape::e_circle) {
-                            phys::CollideEdgeAndCircle(&manifold, &edge, edgeXf,
-                                static_cast<const phys::CircleShape*>(a->shape), a->transform);
-                        }
-                        else {
-                            phys::CollideEdgeAndPolygon(&manifold, &edge, edgeXf,
-                                static_cast<const phys::PolygonShape*>(a->shape), a->transform);
-                        }
-                        // ВАЖНО: Цепочка была первым аргументом, поэтому она стала A в манифолде!
-                        ccBodyA = b; // Цепочка
-                        ccBodyB = a; // Полигон/Круг
-                    }
+                                if (typeB == phys::Shape::e_circle) {
+                                    phys::CollideEdgeAndCircle(&manifold, &edge, edgeXf,
+                                        static_cast<const phys::CircleShape*>(shapeB), b->transform);
+                                }
+                                else {
+                                    phys::CollideEdgeAndPolygon(&manifold, &edge, edgeXf,
+                                        static_cast<const phys::PolygonShape*>(shapeB), b->transform);
+                                }
+                            }
+                            else if (isEdgeB) {
+                                phys::EdgeShape edge; phys::Transform edgeXf;
+                                GetEdgeFromShape(shapeB, childB, edge, b->transform, edgeXf);
 
-                    if (manifold.pointCount > 0) {
-                        if (a->isSleeping) { a->isSleeping = false; a->sleepTimer = 0.0f; }
-                        if (b->isSleeping) { b->isSleeping = false; b->sleepTimer = 0.0f; }
+                                if (typeA == phys::Shape::e_circle) {
+                                    phys::CollideEdgeAndCircle(&manifold, &edge, edgeXf,
+                                        static_cast<const phys::CircleShape*>(shapeA), a->transform);
+                                }
+                                else {
+                                    phys::CollideEdgeAndPolygon(&manifold, &edge, edgeXf,
+                                        static_cast<const phys::PolygonShape*>(shapeA), a->transform);
+                                }
+                                // ВАЖНО: Цепочка была первым аргументом, поэтому она стала A в манифолде!
+                                ccBodyA = b; // Цепочка
+                                ccBodyB = a; // Полигон/Круг
 
-                        ContactConstraint cc{}; // ОБЯЗАТЕЛЬНО {}
-                        cc.bodyA = ccBodyA;
-                        cc.bodyB = ccBodyB;
-                        cc.manifold = manifold;
-                        prepareContact(cc);
-                        cc.childA = childA;
-                        cc.childB = childB;
-                        contacts.push_back(cc);
-                    }
-                }
-            }
-        }
-    }
+                                ccShapeIndexA = p;
+                                ccShapeIndexB = k;
+                            }
+
+                            if (manifold.pointCount > 0) {
+                                if (a->isSleeping) { a->isSleeping = false; a->sleepTimer = 0.0f; }
+                                if (b->isSleeping) { b->isSleeping = false; b->sleepTimer = 0.0f; }
+
+                                ContactConstraint cc{};
+                                cc.bodyA = ccBodyA;
+                                cc.bodyB = ccBodyB;
+                                cc.manifold = manifold;
+                                prepareContact(cc);
+                                cc.childA = childA;
+                                cc.childB = childB;
+                                cc.shapeIndexA = ccShapeIndexA; // ЗАПОМИНАЕМ ФОРМУ
+                                cc.shapeIndexB = ccShapeIndexB; // ЗАПОМИНАЕМ ФОРМУ
+                                contacts.push_back(cc);
+                            }
+                        }   //Цикл по дочемним примитивам формы Б (для цепочек)
+                    }   //Цикл по дочемним примитивам формы А (для цепочек)
+                }   //Цикл по формам тела Б  (Для составных тел)
+            }   //Цикл по формам тела А (Для составных тел)
+        }   //Цикл по телам (часть 2)
+    }   //Цикл по телам (часть 1)
 }
 
 size_t PhysicsWorld::addStaticBox(glm::vec2 center, glm::vec2 halfExtents) {
@@ -600,11 +616,13 @@ size_t PhysicsWorld::addStaticBox(glm::vec2 center, glm::vec2 halfExtents) {
     body.inertia = 0.0f;
     body.invInertia = 0.0f;
 
-    phys::PolygonShape* shape = new phys::PolygonShape();
+    auto shape = std::make_unique<phys::PolygonShape>();
     shape->SetAsBox(halfExtents.x, halfExtents.y);
-    body.shape = shape;
 
-    bodies.push_back(body);
+    // Перемещаем его в вектор базовых указателей (работает благодаря виртуальному деструктору)
+    body.shapes.push_back(std::move(shape));
+
+    bodies.push_back(std::move(body));
 
     // Возвращаем индекс только что добавленного тела
     return bodies.size() - 1;
@@ -615,6 +633,7 @@ void PhysicsWorld::matchAndTransferImpulses(std::vector<ContactConstraint>& newC
         for (auto& oldCc : m_persistentContacts) {
             if (oldCc.bodyA != newCc.bodyA || oldCc.bodyB != newCc.bodyB) continue;
             if (oldCc.childA != newCc.childA || oldCc.childB != newCc.childB) continue;
+            if (oldCc.shapeIndexA != newCc.shapeIndexA || oldCc.shapeIndexB != newCc.shapeIndexB) continue;
 
             for (int i = 0; i < newCc.manifold.pointCount; ++i) {
                 for (int j = 0; j < oldCc.manifold.pointCount; ++j) {
@@ -631,17 +650,19 @@ void PhysicsWorld::matchAndTransferImpulses(std::vector<ContactConstraint>& newC
 }
 
 phys::Joint* PhysicsWorld::addJoint(const phys::JointDef* def) {
-    phys::Joint* joint = phys::Joint::Create(def);
-    joints.push_back(joint);
-    return joint;
+    std::unique_ptr<phys::Joint> newJoint = phys::Joint::Create(def);
+    if (!newJoint) {
+        return nullptr; // Или throw std::invalid_argument("Unknown joint type");
+    }
+    joints.push_back(std::move(newJoint));
+    return joints.back().get();
 }
 
 void PhysicsWorld::deleteJoint(size_t index)
 {
-    if (joints.size() < index)
-        return;
-    phys::Joint::Destroy(joints[index]);
-    joints.erase(joints.begin() + index);
+    if (index < joints.size()) {
+        joints.erase(joints.begin() + index);
+    }
 }
 
 float PhysicsWorld::getTotalEnergy() const {
@@ -664,9 +685,9 @@ float PhysicsWorld::getTotalEnergy() const {
     }
 
     // 2. Энергия пружин
-    for (const auto& joint : joints) {
-        if (joint->GetType() == phys::e_distanceJoint) {
-            phys::DistanceJoint* distJoint = static_cast<phys::DistanceJoint*>(joint);
+    for (int i = 0; i < joints.size(); i++) {
+        if (joints[i]->GetType() == phys::e_distanceJoint) {
+            phys::DistanceJoint* distJoint = static_cast<phys::DistanceJoint*>(joints[i].get());
 
             // Если это мягкая пружина (frequencyHz > 0)
             if (distJoint->GetFrequency() > 0.0f) {
@@ -692,15 +713,84 @@ float PhysicsWorld::getTotalEnergy() const {
 }
 
 bool PhysicsWorld::areConnectedByJoint(size_t bodyAIndex, size_t bodyBIndex) const {
-    for (phys::Joint* joint : joints) {
+    for (int i = 0; i < joints.size(); i++) {
         // Если collideConnected = true, то им МОЖНО сталкиваться
-        if (joint->GetCollideConnected()) continue;
+        if (joints[i]->GetCollideConnected()) continue;
 
         // Проверяем, совпадают ли индексы (в любом порядке)
-        if ((joint->GetBodyA() == bodyAIndex && joint->GetBodyB() == bodyBIndex) ||
-            (joint->GetBodyA() == bodyBIndex && joint->GetBodyB() == bodyAIndex)) {
+        if ((joints[i]->GetBodyA() == bodyAIndex && joints[i]->GetBodyB() == bodyBIndex) ||
+            (joints[i]->GetBodyA() == bodyBIndex && joints[i]->GetBodyB() == bodyAIndex)) {
             return true; // Они связаны, сталкиваться нельзя
         }
     }
     return false;
+}
+
+void PhysicsWorld::clampVelocities() {
+    for (auto& body : bodies) {
+        if (body.type != BodyType::Dynamic) continue;
+
+        // Ограничение линейной скорости
+        float v2 = body.velocity.LengthSquared();
+        if (v2 > MAX_LINEAR_VELOCITY * MAX_LINEAR_VELOCITY) {
+            body.velocity *= MAX_LINEAR_VELOCITY / std::sqrt(v2);
+        }
+
+        // Ограничение угловой скорости
+        body.angularVelocity = phys::Clamp(body.angularVelocity, -MAX_ANGULAR_VELOCITY, MAX_ANGULAR_VELOCITY);
+    }
+}
+
+// В PhysicsWorld.cpp
+std::vector<uint32_t> PhysicsWorld::removeBodies(const std::vector<size_t>& indicesToRemove) {
+    // Карта: старый индекс -> новый индекс (или UINT32_MAX, если удален)
+    std::vector<uint32_t> indexMap(bodies.size(), UINT32_MAX);
+    if (indicesToRemove.empty()) return indexMap;
+
+    // 1. Удаляем джойнты, привязанные к удаляемым телам
+    for (int i = joints.size() - 1; i >= 0; --i) {
+        bool removeJoint = false;
+        for (size_t idx : indicesToRemove) {
+            if (joints[i]->GetBodyA() == idx || joints[i]->GetBodyB() == idx) {
+                removeJoint = true; break;
+            }
+        }
+        if (removeJoint) {
+            joints.erase(joints.begin() + i);
+        }
+    }
+
+    // 2. Удаляем тела и строим карту
+    size_t newIdx = 0;
+    for (size_t i = 0; i < bodies.size(); ++i) {
+        bool toRemove = false;
+        for (size_t idx : indicesToRemove) {
+            if (i == idx) { toRemove = true; break; }
+        }
+
+        if (!toRemove) {
+            if (i != newIdx)
+                bodies[newIdx] = std::move(bodies[i]);
+            indexMap[i] = newIdx++; // Запоминаем, куда переехало тело
+        }
+    }
+    bodies.resize(newIdx);
+
+    // 3. Обновляем индексы в оставшихся джойнтах (используя карту)
+    for (int i = joints.size() - 1; i >= 0; --i) {
+        if (joints[i]->GetBodyA() != UINT32_MAX && indexMap[joints[i]->GetBodyA()] != UINT32_MAX)
+            joints[i]->SetBodyA(indexMap[joints[i]->GetBodyA()]); // Нужны сеттеры в Joint
+        if (joints[i]->GetBodyB() != UINT32_MAX && indexMap[joints[i]->GetBodyB()] != UINT32_MAX)
+            joints[i]->SetBodyB(indexMap[joints[i]->GetBodyB()]);
+    }
+
+    // 4. Очищаем кэш контактов (там сырые указатели, они стали невалидными)
+    m_persistentContacts.clear();
+
+    return indexMap;
+}
+
+void PhysicsWorld::clearPersistentContacts()
+{
+    m_persistentContacts.clear();
 }

@@ -14,7 +14,13 @@
 #include "imgui_impl_glfw.h"
 #include "imgui.h"
 
+struct WindowRect {
+    int x = 0, y = 0;   // позиция клиентской области в screen coords
+    int w = 0, h = 0;   // размер клиентской области
 
+    bool isValid() const { return w > 0 && h > 0; }
+    bool operator==(const WindowRect& o) const { return x == o.x && y == o.y && w == o.w && h == o.h; }
+};
 
 class MainApp
 {
@@ -36,6 +42,7 @@ private:
     Scene scene;
     PhysicsWorld physicsWorld;
     DebugSettings debugSettings;
+    WindowRect prevWindow;
     HWND hwnd = nullptr;
     
     TracyVkCtx tracyVkCtx = nullptr;
@@ -53,6 +60,10 @@ private:
     void initScene();
 
     void initTestSceneJoints();
+
+    void updateWalls(const WorldBounds& old_wb, const WorldBounds& new_wb, float dt);
+
+    void cleanupOutOfBounds();
     
     void renderLoop();
     void mainLoop();
@@ -76,3 +87,6 @@ private:
     }
 };
 
+WindowRect readWindowRect(HWND hwnd);
+
+glm::mat4 computeProjection(const WorldBounds& wb, const Camera& cam);

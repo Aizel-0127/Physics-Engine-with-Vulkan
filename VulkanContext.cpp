@@ -1,18 +1,18 @@
 #include "VulkanContext.h"
 
 
-QueueFamilyIndices VulkanContext::findQueueFamilies(VkPhysicalDevice physicalDevice) {
+QueueFamilyIndices VulkanContext::findQueueFamilies(VkPhysicalDevice physicalDevice_) {
     QueueFamilyIndices indices;
     uint32_t queueFamilyCount = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &queueFamilyCount, nullptr);
+    vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice_, &queueFamilyCount, nullptr);
 
     std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
-    vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &queueFamilyCount, queueFamilies.data());
+    vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice_, &queueFamilyCount, queueFamilies.data());
 
     // Helper: семейство поддерживает present?
     auto supportsPresent = [&](uint32_t i) {
         VkBool32 presentSupport = VK_FALSE;
-        vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevice, i, surface, &presentSupport);
+        vkGetPhysicalDeviceSurfaceSupportKHR(physicalDevice_, i, surface, &presentSupport);
         return presentSupport == VK_TRUE;
         };
 

@@ -19,12 +19,12 @@ void Scene::UpdatePolygonVertices(const PhysicsWorld& physicsWorld) {
                 phys::Vec2 localPt(poly.points[i].x, poly.points[i].y);
                 //localPt -= body.localCenter;
                 phys::Vec2 rotated = phys::Mul(body.transform.q, localPt);
-                worldPoints[i] = (rotated + body.transform.p) * phys::PIXELS_PER_METER;
+                worldPoints[i] = (rotated + body.transform.p);// *phys::PIXELS_PER_METER;
             }
         }
         else {
             for (int i = 0; i < poly.vertexCount; ++i) {
-                worldPoints[i] = phys::Vec2(poly.points[i].x, poly.points[i].y) * phys::PIXELS_PER_METER;
+                worldPoints[i] = phys::Vec2(poly.points[i].x, poly.points[i].y);// *phys::PIXELS_PER_METER;
             }
         }
 
@@ -79,10 +79,10 @@ void Scene::addPhysicalCircle(PhysicsWorld& physics, glm::vec2 pos, float radius
     body.transform.q.SetIdentity(); // Начальный угол поворота — 0
 
     // 2. Создаем форму (круг)
-    phys::CircleShape* shape = new phys::CircleShape();
+    //phys::CircleShape* shape = new phys::CircleShape();
+    std::unique_ptr<phys::CircleShape> shape = std::make_unique<phys::CircleShape>();
     shape->m_radius = radius;
     shape->m_p.SetZero(); // Центр масс совпадает с центром тела
-    body.shape = shape;
 
     // 3. Вычисляем массу и момент инерции
     // В Box2D ComputeMass принимает плотность (density), а не массу.
@@ -90,30 +90,26 @@ void Scene::addPhysicalCircle(PhysicsWorld& physics, glm::vec2 pos, float radius
     float area = phys::pi * radius * radius;
     float density = (area > 0.0f) ? (mass / area) : 0.0f;
 
-    phys::MassData massData;
-    shape->ComputeMass(&massData, density);
+    // Перемещаем форму в тело (shape становится nullptr, но он нам больше не нужен)
+    body.shapes.push_back(std::move(shape));
 
-    body.localCenter = { 0.0f,0.0f };
-    body.mass = massData.mass;
-    body.invMass = (body.mass > 0.0f) ? 1.0f / body.mass : 0.0f;
-
-    body.inertia = massData.I;
-    body.invInertia = (body.inertia > 0.0f) ? 1.0f / body.inertia : 0.0f;
+    // Вызываем метод самого тела, который пересчитает общую массу и центр масс
+    body.ComputeMass(density);
 
     // 4. Задаем физические свойства
     body.friction = 0.3f;
-    body.restitution = 1.0f;      // Высокая упругость для мячей
+    body.restitution = 1.00f;      // Высокая упругость для мячей
     body.angularDamping = 0.1f;   // Затухание вращения
     body.isSleeping = false;
     body.sleepTimer = 0.0f;
 
     // 5. Добавляем тело в мир
-    size_t bodyIdx = physics.addBody(body);
+    size_t bodyIdx = physics.addBody(std::move(body));
 
     // 6. Создаем визуальный объект
     CircleData c{};
-    c.center = pos * phys::PIXELS_PER_METER;
-    c.radius = radius * phys::PIXELS_PER_METER;
+    c.center = pos;
+    c.radius = radius;
     c.color = color;
     c.physicsIndex = static_cast<uint32_t>(bodyIdx); // Связываем визуал с физикой
 
@@ -183,7 +179,7 @@ void Scene::addPhysicalPolygon(PhysicsWorld& physics, glm::vec2 pos,
     body.transform.q.SetIdentity(); // Угол поворота теперь определяется самими вершинами
 
     // 2. Создаем форму (произвольный выпуклый четырёхугольник)
-    phys::PolygonShape* shape = new phys::PolygonShape();
+    auto shape = std::make_unique<phys::PolygonShape>();
 
     // Конвертируем glm::vec2 в phys::Vec2
 
@@ -193,20 +189,16 @@ void Scene::addPhysicalPolygon(PhysicsWorld& physics, glm::vec2 pos,
     }
     // 3. Вычисляем массу и момент инерции
     shape->Set(physVerts, static_cast<int32_t>(localVerts.size()));
-    body.shape = shape;
-    phys::MassData massData;
-    shape->ComputeMass(&massData, density);
-    // Передаем вершины в Box2D (он сам сделает их выпуклыми и найдет центр)
-    body.localCenter = massData.center;
+    
+    // Перемещаем форму в тело (shape становится nullptr, но он нам больше не нужен)
+    body.shapes.push_back(std::move(shape));
+
+    // Вызываем метод самого тела, который пересчитает общую массу и центр масс
+    body.ComputeMass(density);
 
     // 2. Сдвигаем позицию тела так, чтобы Origin остался в точке pos
     // (при повороте на 0 градусов: world_origin = transform.p - localCenter)
     body.transform.p = phys::Vec2(pos.x, pos.y) + body.localCenter;
-
-    body.mass = massData.mass;
-    body.invMass = (body.mass > 0.0f) ? 1.0f / body.mass : 0.0f;
-    body.inertia = massData.I;
-    body.invInertia = (body.inertia > 0.0f) ? 1.0f / body.inertia : 0.0f;
 
     // 4. Физические свойства
     body.friction = 0.3f;
@@ -214,9 +206,8 @@ void Scene::addPhysicalPolygon(PhysicsWorld& physics, glm::vec2 pos,
     body.angularDamping = 0.0f;
     body.isSleeping = false;
     body.velocity = { 0,0 };
-
     // 5. Добавляем в мир
-    size_t bodyIdx = physics.addBody(body);
+    size_t bodyIdx = physics.addBody(std::move(body));
 
     // 6. Создаем визуальный объект
     PolygonVk q;
@@ -308,7 +299,7 @@ void Scene::addStaticChain(PhysicsWorld& physics, const std::vector<glm::vec2>& 
     body.transform.p = phys::Vec2(0.0f, 0.0f); // Для статики координаты точек могут быть мировыми
     body.transform.q.SetIdentity();
 
-    phys::ChainShape* shape = new phys::ChainShape();
+    auto shape = std::make_unique<phys::ChainShape>();
 
     std::vector<phys::Vec2> physVerts;
     physVerts.reserve(points.size());
@@ -318,7 +309,7 @@ void Scene::addStaticChain(PhysicsWorld& physics, const std::vector<glm::vec2>& 
 
     // CreateChain создает цепочку сегментов
     shape->CreateChain(physVerts.data(), static_cast<int32_t>(physVerts.size()));
-    body.shape = shape;
+    body.shapes.push_back(std::move(shape));
 
     body.mass = 0.0f;
     body.invMass = 0.0f;
@@ -327,12 +318,12 @@ void Scene::addStaticChain(PhysicsWorld& physics, const std::vector<glm::vec2>& 
     body.friction = 0.5f;
     body.restitution = 0.1f;
 
-    size_t bodyIdx = physics.addBody(body);
+    size_t bodyIdx = physics.addBody(std::move(body));
 
     // Добавляем визуал
     Curve curve;
     for (const auto& p : points) {
-        curve.points.push_back({ p * phys::PIXELS_PER_METER });
+        curve.points.push_back({ p });
     }
     curve.color = color;
     curve.thickness = thickness;
@@ -345,20 +336,20 @@ void Scene::addRandomChain(PhysicsWorld& physics) {
     static std::random_device rd;
     static std::mt19937 gen(rd());
 
-    std::uniform_real_distribution<float> yDist(HEIGHT / phys::PIXELS_PER_METER * 0.4f, HEIGHT / phys::PIXELS_PER_METER * 0.8f);
-    std::uniform_real_distribution<float> stepDist(0.5f / phys::PIXELS_PER_METER, 67.0f / phys::PIXELS_PER_METER);
+    std::uniform_real_distribution<float> yDist(physics.worldBounds.y_min + physics.worldBounds.Height() * 0.4f, physics.worldBounds.y_min + physics.worldBounds.Height() * 0.8f);
+    std::uniform_real_distribution<float> stepDist(physics.worldBounds.Width()*0.01f, physics.worldBounds.Width() * 0.05f);
 
     // Генерируем "горную" цепочку слева направо
     std::vector<glm::vec2> points;
-    float currentX = stepDist(gen);
+    float currentX = physics.worldBounds.x_min + stepDist(gen);
 
     points.push_back({ currentX, yDist(gen) });
 
-    while (currentX < points[0].x + WIDTH/5) {
+    while (currentX < points[0].x + physics.worldBounds.Width() /5) {
         currentX += stepDist(gen);
-        if (currentX > WIDTH) 
+        if (currentX > physics.worldBounds.x_max) 
         {
-            currentX = WIDTH;
+            currentX = physics.worldBounds.x_max;
             points.push_back({ currentX, yDist(gen) });
             break;
         } else 
@@ -366,10 +357,10 @@ void Scene::addRandomChain(PhysicsWorld& physics) {
     }
     glm::vec4 color = { 0.6f, 0.4f, 0.2f, 1.0f };
     // Создаем как статическую стену
-    addStaticChain(physics, points, color, 5.0f);
+    addStaticChain(physics, points, color, 0.05f);
 }
 
-void Scene::changeIndex(int initialIndex, int newIndex)
+void Scene::changeIndex(uint32_t initialIndex, uint32_t newIndex)
 {
     for (Curve& line : lines)
     {
@@ -393,6 +384,47 @@ void Scene::changeIndex(int initialIndex, int newIndex)
         {
             circle.physicsIndex = newIndex;
             return;
+        }
+    }
+}
+
+void Scene::updateSceneIndices(const std::vector<uint32_t>& oldToNew) {
+    // Обновляем круги
+    for (int i = (int)circles.size() - 1; i >= 0; --i) {
+        uint32_t physIdx = circles[i].physicsIndex;
+        if (physIdx == UINT32_MAX) continue;
+
+        if (oldToNew[physIdx] == UINT32_MAX) {
+            circles.erase(circles.begin() + i); // Тело удалено — стираем круг
+        }
+        else {
+            circles[i].physicsIndex = oldToNew[physIdx]; // Обновляем индекс
+        }
+    }
+
+    // Обновляем полигоны
+    for (int i = (int)polygons.size() - 1; i >= 0; --i) {
+        uint32_t physIdx = polygons[i].physicsIndex;
+        if (physIdx == UINT32_MAX) continue;
+
+        if (oldToNew[physIdx] == UINT32_MAX) {
+            polygons.erase(polygons.begin() + i);
+        }
+        else {
+            polygons[i].physicsIndex = oldToNew[physIdx];
+        }
+    }
+
+    // Обновляем линии
+    for (int i = (int)lines.size() - 1; i >= 0; --i) {
+        uint32_t physIdx = lines[i].physicsIndex;
+        if (physIdx == UINT32_MAX) continue;
+
+        if (oldToNew[physIdx] == UINT32_MAX) {
+            lines.erase(lines.begin() + i);
+        }
+        else {
+            lines[i].physicsIndex = oldToNew[physIdx];
         }
     }
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "PhysicsMath.h"
 #include "Shape.h"
+#include <memory>
 
 enum class BodyType {
     Static,     // Неподвижное (стены, земля). invMass = 0
@@ -29,13 +30,28 @@ struct Rigidbody2D {
     bool isSleeping = false;
     float sleepTimer = 0.0f; // Сколько времени объект почти неподвижен
     BodyType type = BodyType::Dynamic;
-    phys::Shape* shape = nullptr; // Указатель на геометрию
+    std::vector<std::unique_ptr<phys::Shape>> shapes;
+    //phys::Shape* shape = nullptr; // Указатель на геометрию
 
+     // Конструктор по умолчанию
+    Rigidbody2D() = default;
+
+    // Запрещаем копирование (так как внутри unique_ptr)
+    Rigidbody2D(const Rigidbody2D&) = delete;
+    Rigidbody2D& operator=(const Rigidbody2D&) = delete;
+
+    // Разрешаем перемещение (это нужно для работы std::vector)
+    Rigidbody2D(Rigidbody2D&&) noexcept = default;
+    Rigidbody2D& operator=(Rigidbody2D&&) noexcept = default;
 
     // Удобные сеттеры
     void setMass(float m) {
         mass = m;
         invMass = (m > 0.0f) ? (1.0f / m) : 0.0f;
+    }
+    void setInertia(float inrt) {
+        inertia = inrt;
+        invInertia = (inrt > 0.0f) ? (1.0f / inrt) : 0.0f;
     }
     void makeStatic() {
         type = BodyType::Static;
@@ -58,4 +74,46 @@ struct Rigidbody2D {
         return velocity + phys::Cross(angularVelocity, worldPoint - transform.p);
     }
     float GetAngle() const { return transform.q.GetAngle(); }
+
+    void ComputeMass(float density)
+    {
+        phys::MassData totalMassData;
+        totalMassData.mass = 0.0f;
+        totalMassData.center.SetZero();
+        totalMassData.I = 0.0f;
+
+        for (int i = 0; i < shapes.size(); i++) {
+            phys::MassData shapeMassData;
+            // Плотность можно вынести в параметры тела, сейчас ставим 1.0
+            shapes[i]->ComputeMass(&shapeMassData, density);
+
+            // Смещаем центр масс формы относительно начала координат тела
+            phys::Vec2 oldCenter = totalMassData.center;
+            totalMassData.mass += shapeMassData.mass;
+
+            if (totalMassData.mass > 0.0f) {
+                // Формула центра масс для составного тела
+                totalMassData.center = (oldCenter * (totalMassData.mass - shapeMassData.mass) +
+                    shapeMassData.center * shapeMassData.mass) * (1 / totalMassData.mass);
+            }
+
+            // Теорема Штейнера (перенос момента инерции)
+            phys::Vec2 d = shapeMassData.center - totalMassData.center;
+            totalMassData.I += shapeMassData.I + shapeMassData.mass * phys::Dot(d, d);
+        }
+
+        // Обновляем тело
+        this->mass = totalMassData.mass;
+        this->inertia = totalMassData.I;
+        this->localCenter = totalMassData.center; // ВАЖНО: локальный центр масс сместился!
+
+        if (mass > 0.0f) {
+            this->invMass = 1.0f / mass;
+            this->invInertia = (inertia > 0.0f) ? 1.0f / inertia : 0.0f;
+        }
+        else {
+            this->invMass = 0.0f;
+            this->invInertia = 0.0f;
+        }
+    };
 };
